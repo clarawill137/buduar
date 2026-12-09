@@ -1,0 +1,198 @@
+// Стенд: Будуар + Шкаф + основной Пульт Life 1.2 в Chrome на экране айфона (390×844). Модели и таверна подменены.
+// node tools/stand/run.mjs [папка снимков]   (нужны клоны рядом: /home/claude/{buduar,shkaf,life}, Chrome, playwright)
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const TOOLS = process.env.NODE_TOOLS || '/opt/npm-tools/node_modules';
+const { chromium } = require(`${TOOLS}/playwright`);
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..');
+const SHOTS = process.argv[2] || '/tmp/stand-bd';
+fs.mkdirSync(SHOTS, { recursive: true });
+
+const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const srv = http.createServer((req, res) => {
+    const p = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]));
+    if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(p)] || 'application/octet-stream' });
+    fs.createReadStream(p).pipe(res);
+}).listen(0);
+const url = `http://127.0.0.1:${srv.address().port}/buduar/tools/stand/stand.html`;
+
+let fails = 0;
+const ok = (c, what) => { console.log(`${c ? '✓' : '✗'} ${what}`); if (!c) fails++; };
+
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+// «скрин хэдов» для Шкафа — рисуем как пост в Тамблере
+const mk = await b.newPage({ viewport: { width: 420, height: 640 } });
+await mk.setContent(`<body style="margin:0;background:#fff;font:17px -apple-system,sans-serif;color:#222"><div style="padding:18px"><b>bucky-barnes-headcanons</b> <span style="color:#999">· Follow</span><h3>Bucky in winter 🥶</h3><p>• he always warms your hands with his flesh hand when it snows</p><p>• flinches at ice clinking in a glass</p><p>• hates coffee</p><p>• in bed he loves when you take the lead 👀</p><p style="color:#999">#bucky barnes #bucky x reader #headcanons · 2,341 notes</p></div></body>`);
+const SCR = path.join(SHOTS, 'tumblr.png');
+await mk.screenshot({ path: SCR });
+await mk.close();
+
+const pg = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+const errors = [];
+pg.on('pageerror', e => errors.push(String(e)));
+pg.on('console', m => { if (m.type() === 'error' && !/net::ERR_|404|Failed to load resource/.test(m.text())) errors.push(m.text()); });
+await pg.goto(url);
+await pg.waitForFunction('window.__ready === true', null, { timeout: 15000 });
+ok(await pg.evaluate(() => window.__mods.map(m => m.id).join(',') === 'buduar,shkaf'), 'оба подключились к мосту Life');
+ok(await pg.evaluate(() => window.__trackers.some(t => t.id === 'buduar')), 'трекер «🌹 Будуар» в Сцене');
+
+// ── Пульт Life: «Близость и соседи»
+await pg.evaluate(() => window.__cc.openCC());
+await pg.waitForTimeout(400);
+const tiles = await pg.$$eval('.cc-near .cc-tile', els => els.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+ok(tiles.length === 4 && /Пульт близости/.test(tiles[0]) && /Эмоциональная/.test(tiles[1]) && /Будуар/.test(tiles[2]) && /Шкаф/.test(tiles[3]), `плитки: ${tiles.join(' | ')}`);
+await pg.screenshot({ path: `${SHOTS}/01-pult-life.png` });
+await pg.click('.cc-near [data-v="heat"]');
+await pg.waitForTimeout(450);
+ok(await pg.evaluate(() => window.__ccOpened === 'heat'), '🔥 открывает лист «Близость»');
+await pg.evaluate(() => window.__cc.openCC());
+await pg.waitForTimeout(350);
+await pg.click('.cc-near [data-v="buduar"]');
+await pg.waitForTimeout(900);
+ok(await pg.evaluate(() => document.getElementById('bd-dialog')?.open === true), '🌹 открывает Будуар');
+
+// ── Будуар: Страсть — пресет, собрать по карточке
+await pg.click('[data-bd="preset"][data-v="gentle"]');
+await pg.waitForTimeout(150);
+await pg.click('[data-bd="collect"]');
+await pg.waitForFunction(() => document.querySelectorAll('.bd-k').length >= 3, null, { timeout: 5000 });
+const passion = await pg.innerText('.bd-body');
+ok(/Удушье, рука на горле/.test(passion) && /Связывать руки/.test(passion) && /Похвала/.test(passion), 'основа «Бережно» + собранное по карточке');
+ok(/16-я неделя/.test(passion) === false, 'тело сегодня — у Баки без срока');
+ok(/не задевать: Фиксация рук/.test(passion), 'триггеры → границы видны');
+await pg.screenshot({ path: `${SHOTS}/02-bd-passion.png` });
+await pg.setViewportSize({ width: 390, height: 2600 });
+await pg.screenshot({ path: `${SHOTS}/02b-bd-passion-tall.png` });
+await pg.setViewportSize({ width: 390, height: 844 });
+// фетиш → лист, ✨ как у него
+await pg.click('.bd-k >> nth=0');
+await pg.waitForSelector('.bd-sheet-host.in');
+await pg.click('[data-bd="k-describe"]');
+await pg.waitForFunction(() => /Умница/.test(document.querySelector('.bd-sheet-b')?.innerText || '') && /куколка/.test(document.querySelector('.bd-sheet-b [data-bd-k="text"]')?.value || ''), null, { timeout: 5000 });
+ok(true, '✨ «как у него» — текст и примеры от Грока');
+await pg.screenshot({ path: `${SHOTS}/03-bd-kink-sheet.png` });
+await pg.click('.bd-sheet-host [data-bd="sheet-close"] >> nth=1');
+await pg.waitForTimeout(300);
+// машина
+await pg.click('[data-bd="tab"][data-v="machine"]');
+await pg.click('[data-bd="m-roll"]');
+await pg.waitForTimeout(200);
+ok(await pg.evaluate(() => window.__toasts.some(t => /крутится на Гроке/.test(t[1]))), 'без профиля Грока машина честно говорит, где выбрать');
+await pg.evaluate(() => { SillyTavern.getContext().extensionSettings.buduar.model18 = 'Grok'; });
+await pg.click('[data-bd="tab"][data-v="machine"]');
+await pg.click('[data-bd="m-roll"]');
+await pg.waitForFunction(() => document.querySelectorAll('.bd-mc').length === 3, null, { timeout: 5000 });
+const d20 = await pg.$$eval('.bd-d20', e => e.length);
+ok(d20 === 3, `машина: 3 карточки с d20 (${d20})`);
+await pg.click('.bd-mc >> nth=0 >> [data-bd="m-take"][data-v="yes"]');
+await pg.waitForTimeout(150);
+await pg.screenshot({ path: `${SHOTS}/04-bd-machine.png` });
+// нежность, химия
+await pg.click('[data-bd="tab"][data-v="tender"]');
+await pg.click('[data-bd="romance-collect"]');
+await pg.waitForFunction(() => /варит ей кофе/.test(document.querySelector('.bd-body')?.innerText || ''), null, { timeout: 5000 });
+await pg.screenshot({ path: `${SHOTS}/05-bd-tender.png` });
+await pg.click('[data-bd="tab"][data-v="chem"]');
+await pg.waitForTimeout(150);
+await pg.screenshot({ path: `${SHOTS}/06-bd-chem.png` });
+// пульт: фокус на «Похвала»
+await pg.click('[data-bd="tab"][data-v="pult"]');
+await pg.waitForTimeout(150);
+const praise = pg.locator('.bd-pc button[data-bd="p-cycle"]', { hasText: 'Похвала' }).first();
+await praise.click();
+await pg.waitForTimeout(150);
+ok(await pg.evaluate(() => !!document.querySelector('.bd-pc.focus')), 'пульт: 🔥 в фокус');
+await pg.screenshot({ path: `${SHOTS}/07-bd-pult.png` });
+// ⚙ — Грок
+await pg.click('[data-bd="tab"][data-v="cfg"]');
+await pg.selectOption('[data-bd-cfg="model18"]', 'Grok');
+await pg.screenshot({ path: `${SHOTS}/08-bd-cfg.png` });
+
+// ── заметка модели и границы в конец промпта
+const out = await pg.evaluate(() => { const m = window.__mods.find(x => x.id === 'buduar'); const life = m.prompt('normal'); return { life, end: window.__prompts.zzz_life_zz_buduar || '' }; });
+ok(/Будуар — Bucky: в постели по умолчанию — медленно и бережно/.test(out.life), 'заметка: основа');
+ok(/Похвала/.test(out.life) && /выпало на кубике/.test(out.life), 'заметка: фокус пульта — без броска');
+ok(/НИКОГДА: никакого удушья/.test(out.end) && /не задевать триггер — Фиксация рук/.test(out.end), 'границы — отдельным ключом в конец');
+const cap = await pg.evaluate(() => globalThis.Buduar.capTone('rough', { manual: false }));
+ok(cap === 'tender', `колпак: жёстко → ${cap}`);
+
+// ── сторож под постом
+await pg.click('[data-bd="close"]');
+await pg.waitForTimeout(300);
+await pg.evaluate(() => { const m = window.__mods.find(x => x.id === 'buduar'); const p = Object.values(JSON.parse(localStorage.getItem('buduar_backup_v1') || '{"profiles":{}}').profiles || {}); m.afterPost(1, { bd: { broke: [], seen: [], voiced: [] } }, SillyTavern.getContext().chat[1]); });
+await pg.waitForTimeout(300);
+ok(await pg.evaluate(() => !!document.querySelector('.mes[mesid="1"] .bd-guard')), 'сторож: регекс поймал руку на горле — чип под постом');
+await pg.click('.bd-guard-chip');
+await pg.waitForTimeout(150);
+{
+    // пост со сторожем — отдельной страницей (у стенда нет вёрстки чата таверны)
+    const html = await pg.$eval('.mes[mesid="1"] .mes_block', e => e.outerHTML);
+    const g = await b.newPage({ viewport: { width: 390, height: 420 }, deviceScaleFactor: 2 });
+    await g.setContent(`<html><head><link rel="stylesheet" href="http://127.0.0.1:${srv.address().port}/buduar/style.css"><style>body{margin:0;padding:14px;background:#17121a;color:#ede4df;font:15px -apple-system,sans-serif;line-height:1.5}</style></head><body><b>Bucky Barnes</b>${html}</body></html>`);
+    await g.waitForTimeout(150);
+    await g.screenshot({ path: `${SHOTS}/09-guard.png` });
+    await g.close();
+}
+await pg.click('[data-bd="gd-fix"]');
+await pg.waitForTimeout(300);
+ok(await pg.evaluate(() => /граница «Удушье/.test(window.__fixed?.task || '')), 'переписать без этого — через Life fix.quote');
+ok(await pg.evaluate(() => !document.querySelector('.mes[mesid="1"] .bd-guard')), 'переписано — чип ушёл');
+
+// ── Шкаф: принести скрин
+await pg.evaluate(() => globalThis.Shkaf.open());
+await pg.waitForTimeout(500);
+await pg.screenshot({ path: `${SHOTS}/10-sk-empty.png` });
+await pg.click('[data-sk="import"]');
+await pg.waitForSelector('.sk-sheet-host.in');
+await pg.setInputFiles('[data-sk-file]', [SCR, SCR]);
+await pg.waitForTimeout(200);
+await pg.screenshot({ path: `${SHOTS}/11-sk-import.png` });
+await pg.click('[data-sk="imp-go"]');
+await pg.waitForFunction(() => document.querySelectorAll('.sk-card:not(.pend)').length >= 1 && !document.querySelector('.sk-card.pend'), null, { timeout: 15000 });
+await pg.waitForTimeout(1100);
+const sk = await pg.evaluate(() => JSON.parse(localStorage.getItem('shkaf_backup_v1') || '{}'));
+const items = sk.items || [];
+ok(sk.sets?.length === 2, `два скрина — две подборки (${sk.sets?.length})`);
+ok(items.length === 4, `хэды не задублировались между подборками: ${items.length}`);
+ok(items.some(i => i.conflict) && !items.find(i => i.conflict).worn, 'спор с каноном — не надет');
+ok(items.filter(i => i.worn).length === 2, 'без споров — сразу надето (18+ ушло в Будуар)');
+ok(items.some(i => /\{\{user\}\}/.test(i.t)), '«you» → {{user}}');
+await pg.screenshot({ path: `${SHOTS}/12-sk-sets.png` });
+await pg.click('.sk-card:not(.pend) .sk-card-img >> nth=0');
+await pg.waitForSelector('.sk-sheet-host.in');
+await pg.waitForTimeout(250);
+await pg.screenshot({ path: `${SHOTS}/13-sk-set-sheet.png` });
+await pg.click('.sk-sheet-host [data-sk="sheet-close"] >> nth=1');
+await pg.waitForTimeout(250);
+await pg.click('[data-sk="view"][data-v="conf"]');
+await pg.waitForTimeout(150);
+await pg.click('.sk-item-b >> nth=0');
+await pg.waitForSelector('.sk-sheet-host.in');
+await pg.waitForTimeout(200);
+await pg.screenshot({ path: `${SHOTS}/14-sk-conflict.png` });
+await pg.click('[data-sk="conf-fix"]');
+await pg.waitForTimeout(1100);
+const fixed = await pg.evaluate(() => JSON.parse(localStorage.getItem('shkaf_backup_v1') || '{}').items.find(i => /варит его/.test(i.t)));
+ok(!!fixed && fixed.worn && !fixed.conflict, 'взять подогнанное — надето');
+await pg.click('.sk-sheet-host [data-sk="sheet-close"] >> nth=1');
+await pg.click('[data-sk="view"][data-v="all"]');
+await pg.waitForTimeout(200);
+await pg.screenshot({ path: `${SHOTS}/15-sk-all.png` });
+const bdKinks = await pg.evaluate(() => Object.values(JSON.parse(localStorage.getItem('buduar_backup_v1') || '{}').profiles || {}).flatMap(p => p.kinks.filter(k => k.src === 'shkaf').map(k => k.name)));
+ok(bdKinks.includes('ведёт она'), `18+ хэд — в Будуаре: ${bdKinks.join(', ')}`);
+// правила в заметку
+const rules = await pg.evaluate(() => window.__mods.find(x => x.id === 'shkaf').prompt('normal'));
+ok(/ЖЁСТКИЕ ПРАВИЛА ПЕРСОНАЖА — Bucky/.test(rules) && /греет руки Hedy/.test(rules) && /лицом к двери/.test(rules) && !/ведёт/.test(rules), 'правила: надетое целиком, {{user}} → Hedy, холодильник тоже, 18+ — у Будуара');
+ok(await pg.evaluate(() => /греет руки/.test(globalThis.Shkaf.rulesFor('Bucky Barnes'))), 'OOC-радару — надетое');
+await pg.click('[data-sk="view"][data-v="fridge"]').catch(() => {});
+
+ok(!errors.length, `консоль чистая${errors.length ? `: ${errors.slice(0, 4).join(' | ')}` : ''}`);
+await b.close();
+srv.close();
+console.log(fails ? `упало: ${fails}` : 'всё ок', '· снимки:', SHOTS);
+process.exit(fails ? 1 : 0);

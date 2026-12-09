@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Стенд: Будуар + Шкаф + Пульт Life 1.2</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="/life/style.css">
+<link rel="stylesheet" href="/buduar/style.css">
+<link rel="stylesheet" href="/shkaf/style.css">
+<style>html, body { margin: 0; background: #17121a; color: #eee; font-family: -apple-system, sans-serif; } #chat { padding: 10px; } .mes_text { padding: 8px 0; line-height: 1.5; }</style>
+</head>
+<body>
+<div id="extensionsMenu"></div><div id="extensions_settings2"></div>
+<div id="chat">
+  <div class="mes" mesid="0"><div class="mes_block"><div class="mes_text">Иди ко мне.</div></div></div>
+  <div class="mes" mesid="1"><div class="mes_block"><div class="mes_text">Баки целует её. Его ладонь легла на её горло, и она выдохнула. Он шепчет её имя.</div></div></div>
+</div>
+<script>
+// jQuery и toastr — сколько нужно расширкам
+window.jQuery = (fn) => { if (typeof fn === 'function') setTimeout(fn, 0); return { fadeOut() {} }; };
+window.$ = window.jQuery;
+window.__toasts = [];
+window.toastr = new Proxy({}, { get: (_, k) => (...a) => { window.__toasts.push([k, a[0]]); } });
+// файлы на сервере
+window.__files = {};
+const realFetch = window.fetch.bind(window);
+window.fetch = async (url, opt = {}) => {
+  const u = String(url);
+  if (u.startsWith('/user/files/')) { const n = u.split('/').pop().split('?')[0]; return window.__files[n] ? new Response(window.__files[n], { status: 200 }) : new Response('nf', { status: 404 }); }
+  if (u === '/api/files/upload') { const b = JSON.parse(opt.body); window.__files[b.name] = new TextDecoder().decode(Uint8Array.from(atob(b.data), c => c.charCodeAt(0))); return new Response(JSON.stringify({ path: `/user/files/${b.name}` })); }
+  return realFetch(url, opt);
+};
+</script>
+<script type="module">
+const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const norm = (v) => String(v ?? '').toLowerCase().replace(/ё/g, 'е').trim();
+// ── модели (подменены): по системному промпту
+window.__asked = [];
+const ROUTES = [
+  ['фетиш-машина', () => ({ cards: [
+    { name: 'Шрамы на ощупь', cat: 'body', state: 'yes', role: 'gives', power: 3, phases: ['fore', 'act'], text: 'Он медленно ведёт пальцами по её лихтенберговым шрамам, как по карте, и целует там, где они светятся.', ex: 'Он прижался губами к светящейся трещине у её ключицы.', why: 'Её шрамы от Камней — его способ сказать «это тоже ты».' },
+    { name: 'Команды шёпотом', cat: 'power', state: 'maybe', role: 'gets', power: 2, phases: ['act'], text: 'Ему нравится, когда она отдаёт тихие короткие приказы — и он слушается охотно.', ex: '«Не двигайся», — и он замер.', why: 'Ему важно, что выбор — его, а не приказ Гидры.' },
+    { name: 'Утро в его рубашке', cat: 'tender', state: 'fantasy', role: 'both', power: 2, phases: ['fore', 'out'], text: 'Ленивое утро, она в его рубашке, кофе остывает.', ex: 'Рубашка сползла с её плеча.', why: 'Мирная жизнь, которой у него не было.' },
+  ] })],
+  ['собери его профиль близости', () => ({ base: { style: 'tender', hard: ['choke', 'restrain'], soft: [{ t: 'Жёстче', cond: 'только если она сама попросит' }], words: { call: '«куколка»', never: '«детка»', lang: 'бруклинский сленг, по-русски шёпотом' }, libido: { lvl: 4 }, after: 'держать её и молчать', bodyNote: 'металлическая рука слева — осторожно' }, kinks: [{ k: 'praise', state: 'yes', power: 3, chance: 60, role: 'gives', text: 'Хвалит коротко, хрипло, по-бруклински.' }, { k: 'hands', state: 'yes', power: 3, chance: 50 }, { k: 'arm', state: 'maybe', power: 2, chance: 30 }], romance: { lang: { service: 5, touch: 4 }, gestures: [{ t: 'греет её руки своей живой рукой', where: 'any' }], hurts: ['шутки про её смерть'] }, wishes: [{ t: 'хочет, чтобы она однажды повела сама', hidden: true }] })],
+  ['Опиши, как этот фетиш выглядит', () => ({ text: 'Он хвалит её тихо и коротко, будто боится спугнуть: «Вот так, куколка».', ex: ['«Вот так. Умница».', 'Он выдохнул её имя, как похвалу.'] })],
+  ['Как этот персонаж любит', () => ({ lang: { words: 2, time: 4, gifts: 1, service: 5, touch: 4 }, gestures: [{ t: 'варит ей кофе по утрам', where: 'home', ex: 'Кружка уже стояла у её ноутбука.' }, { t: 'встаёт между ней и толпой', where: 'public' }], melts: ['когда она засыпает у него на плече'], hurts: ['когда она рискует собой молча'] })],
+  ['разбираешь хедканоны', () => ({ name: 'Баки зимой', sec: 'life', who: ['Bucky'], items: [
+    { t: 'Баки всегда греет руки {{user}} своей живой рукой, когда идёт снег, и ворчит, что она опять без перчаток.', orig: 'Bucky always warms your hands with his flesh hand when it snows', who: ['Bucky'], sec: 'love', eras: [] },
+    { t: 'Баки до сих пор вздрагивает от звука льда в стакане — и никогда не говорит почему.', orig: 'He flinches at ice clinking in a glass', who: ['Bucky'], sec: 'past', eras: [] },
+    { t: 'Баки не пьёт кофе вообще.', orig: 'He hates coffee', who: ['Bucky'], sec: 'life', eras: [], conflict: { why: 'в каноне он варит ей кофе каждое утро', fix: 'Баки сам кофе почти не пьёт, но варит его {{user}} каждое утро.' } },
+    { t: 'В постели Баки любит, когда {{user}} ведёт.', orig: 'In bed he loves when you take the lead', who: ['Bucky'], sec: 'spicy', eras: [], nsfw: true, kind: 'kink', kname: 'ведёт она' },
+  ] })],
+];
+const route = (messages) => {
+  window.__asked.push(messages);
+  const sys = String(messages[0]?.content || '');
+  const r = ROUTES.find(([k]) => sys.includes(k));
+  return JSON.stringify(r ? r[1]() : {});
+};
+// ── таверна
+const chat = [{ name: 'Hedy Barlow', is_user: true, mes: 'Иди ко мне.' }, { name: 'Bucky Barnes', is_user: false, mes: 'Баки целует её. Его ладонь легла на её горло, и она выдохнула. Он шепчет её имя.' }];
+window.__prompts = {};
+const chatMetadata = {};
+const extensionSettings = { connectionManager: { profiles: [{ id: 'p1', name: 'Grok' }, { id: 'p2', name: 'Gemini Eye' }] }, wardrobe: {} };
+const ctx = {
+  name1: 'Hedy Barlow', name2: 'Bucky Barnes', groupId: 'g1', chatId: 'c1', chat, characters: [{ name: 'Bucky Barnes', avatar: 'bucky.png' }], groups: [{ id: 'g1', name: 'Свадьба' }],
+  chatMetadata, extensionSettings, saveSettingsDebounced() {}, saveMetadataDebounced() {}, getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+  setExtensionPrompt: (k, v) => { window.__prompts[k] = v; }, extension_prompt_types: { IN_CHAT: 1 }, extension_prompt_roles: { SYSTEM: 0 },
+  eventSource: { on() {} }, event_types: {}, eventTypes: {},
+  SlashCommandParser: { addCommandObject() {} }, SlashCommand: { fromProps: (x) => x },
+  ConnectionManagerRequestService: { sendRequest: async (id, messages) => ({ content: route(messages) }) },
+};
+globalThis.SillyTavern = { getContext: () => ctx };
+// ── эпохи ядра
+globalThis.SacredTimeline = { context: () => ({ era: { id: '2024' } }), chronograph: async () => ({ eras: [{ id: '1943', label: 'Сороковые', from: '1943', to: '1945' }, { id: '2014', label: 'Гидра', from: '2013', to: '2016' }, { id: '2024', label: 'Свадьба', from: '2024' }] }) };
+// ── Life (мост, подменён)
+const lifeSettings = { enabled: true, fmBackup: { data: { profiles: { 'char:bucky.png': { active: ['praise', 'bondage'], intensity: 'medium', chance: 60, custom: [] } } } } };
+const lifeMeta = { lust: { traits: { 'Bucky Barnes': [{ kind: 'kink', t: 'когда она командует', mes: -1 }, { kind: 'nogo', t: 'фиксация рук', mes: -1 }] } }, heat: { cur: { phase: 'act' } }, pair: { hc: [{ id: 'h1', who: ['Bucky Barnes'], t: 'Баки всегда садится лицом к двери', src: 'dom' }] } };
+window.__mood = { intimOn: true, intimLevel: 2, tone: 'rough', toneManual: '', bondOn: false };
+const trackers = [];
+const mods = [];
+const POL = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#7a5a4a"/><circle cx="150" cy="120" r="60" fill="#d8b49a"/><rect x="60" y="190" width="180" height="80" rx="30" fill="#3c2a30"/></svg>');
+const api = {
+  version: '1.2.0', hasChat: () => true, canonName: (n) => ({ bucky: 'Bucky Barnes', hedy: 'Hedy Barlow', 'баки': 'Bucky Barnes' }[norm(n)] || String(n || '').trim()),
+  sameName: (a, b) => !!a && !!b && (norm(a) === norm(b) || norm(a).split(' ')[0] === norm(b).split(' ')[0]),
+  groupMembers: () => ['Bucky Barnes', 'Natasha Romanoff'], avatarUrl: () => '', worldState: () => ({ scene: { location: 'Манхэттен · Квартира · Спальня', characters_present: ['Hedy Barlow', 'Bucky Barnes'] }, timestamp: { story_date: '2024-12-20' } }),
+  chatMeta: () => lifeMeta, settings: () => lifeSettings, toast: (k, h) => window.__toasts.push([k, h]), updatePrompt() {}, renderSoon() {},
+  senses: { mood: () => window.__mood, hurt: () => ({ lvl: 0 }), stones: () => null, sleep: () => null, rel: () => ({ trust: 85 }), trigs: (w) => (/bucky/i.test(w) ? [{ t: 'Фиксация рук' }, { t: 'Холод и крио' }] : []), preg: (w) => (/hedy/i.test(w) ? { ow: 16 } : null), arm: () => ({ st: 'on' }) },
+  lore: { card: (w) => `${w}: карточка.`, core: () => 'ядро', about: async () => 'лор', key: (w) => String(w), coreAdd: () => true },
+  askModel: async (messages) => route(messages), askJson: async (m) => JSON.parse(route(m)), askDeepJson: async (m) => JSON.parse(route(m)),
+  refData: async (p) => p, fileToJpeg: (f) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); }), uploadImage: async (d) => d,
+  drawPicture: async () => POL, shelf: { tracker: (t) => trackers.push(t) }, fix: { quote: async (i, q, task) => { window.__fixed = { i, q, task }; } },
+};
+globalThis.LifeBridge = { version: '1.2.0', joins: [], api, register(m) { if (mods.some(x => x.id === m.id)) return false; mods.push(m); m.init?.(this.api); return true; }, modules: () => mods.map(m => m.id) };
+window.__mods = mods;
+window.__trackers = trackers;
+await import('/buduar/index.js');
+await import('/shkaf/index.js');
+// ── Пульт Life (control.js) с плитками соседей
+const cc = await import('/life/control.js');
+window.__ccOpened = null;
+cc.initControl({
+  settings: () => lifeSettings, saveSettings() {}, esc, toast() {}, version: '1.2.0',
+  worldState: () => ({ scene: { location: 'Манхэттен · Квартира', atmosphere: 'снег' }, timestamp: { story_time: '23:40', story_date: '2024-12-20' } }),
+  chapters: () => [{ num: 7, title: 'Снег за окном', start: 0 }], focusChapter: (l) => l[0], chapterCover: () => '', weekday: () => 'пт', weatherWord: (w) => w || '', placeName: (x) => x, locTop: (x) => String(x).split(' · ')[0], openHub() {},
+  bridgeTiles: () => mods.filter(m => m.tile).map(m => ({ id: m.id, ico: m.tile.ico, label: m.tile.label })), openTile: (id) => mods.find(m => m.id === id)?.tile?.open?.(), openTracker: (id) => { window.__ccOpened = id; },
+});
+window.__cc = cc;
+const wait = () => new Promise(r => setTimeout(r, 50));
+for (let i = 0; i < 60 && mods.length < 2; i++) await wait();
+window.__ready = mods.length === 2;
+</script>
+</body></html>
