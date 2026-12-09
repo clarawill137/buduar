@@ -24,7 +24,7 @@ const realFetch = window.fetch.bind(window);
 window.fetch = async (url, opt = {}) => {
   const u = String(url);
   if (u.startsWith('/user/files/')) { const n = u.split('/').pop().split('?')[0]; return window.__files[n] ? new Response(window.__files[n], { status: 200 }) : new Response('nf', { status: 404 }); }
-  if (u === '/api/files/upload') { const b = JSON.parse(opt.body); window.__files[b.name] = new TextDecoder().decode(Uint8Array.from(atob(b.data), c => c.charCodeAt(0))); return new Response(JSON.stringify({ path: `/user/files/${b.name}` })); }
+  if (u === '/api/files/upload') { const b = JSON.parse(opt.body); (window.__fileLog ||= []).push({ name: b.name, at: performance.now(), body: b.data }); window.__files[b.name] = new TextDecoder().decode(Uint8Array.from(atob(b.data), c => c.charCodeAt(0))); return new Response(JSON.stringify({ path: `/user/files/${b.name}` })); }
   return realFetch(url, opt);
 };
 </script>

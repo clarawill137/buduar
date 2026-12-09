@@ -27,10 +27,17 @@ const ok = (c, what) => { console.log(`${c ? '✓' : '✗'} ${what}`); if (!c) f
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 // «скрин хэдов» для Шкафа — рисуем как пост в Тамблере
 const mk = await b.newPage({ viewport: { width: 420, height: 640 } });
-await mk.setContent(`<body style="margin:0;background:#fff;font:17px -apple-system,sans-serif;color:#222"><div style="padding:18px"><b>bucky-barnes-headcanons</b> <span style="color:#999">· Follow</span><h3>Bucky in winter 🥶</h3><p>• he always warms your hands with his flesh hand when it snows</p><p>• flinches at ice clinking in a glass</p><p>• hates coffee</p><p>• in bed he loves when you take the lead 👀</p><p style="color:#999">#bucky barnes #bucky x reader #headcanons · 2,341 notes</p></div></body>`);
+const TUMBLR = `<body style="margin:0;background:#fff;font:17px -apple-system,sans-serif;color:#222"><div style="padding:18px"><b>bucky-barnes-headcanons</b> <span style="color:#999">· Follow</span><h3>Bucky in winter 🥶</h3><p>• he always warms your hands with his flesh hand when it snows</p><p>• flinches at ice clinking in a glass</p><p>• hates coffee</p><p>• in bed he loves when you take the lead 👀</p><p style="color:#999">#bucky barnes #bucky x reader #headcanons · 2,341 notes</p></div></body>`;
+await mk.setContent(TUMBLR);
 const SCR = path.join(SHOTS, 'tumblr.png');
 await mk.screenshot({ path: SCR });
 await mk.close();
+// тот же пост — настоящим скрином айфона: 1179×2556, PNG
+const big = await b.newPage({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 3 });
+await big.setContent(TUMBLR);
+const BIG = path.join(SHOTS, 'tumblr-iphone.png');
+await big.screenshot({ path: BIG });
+await big.close();
 
 const pg = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
 const errors = [];
@@ -187,10 +194,16 @@ await pg.waitForTimeout(500);
 await pg.screenshot({ path: `${SHOTS}/10-sk-empty.png` });
 await pg.click('[data-sk="import"]');
 await pg.waitForSelector('.sk-sheet-host.in');
-await pg.setInputFiles('[data-sk-file]', [SCR, SCR]);
+await pg.setInputFiles('[data-sk-file]', [SCR, BIG]);
+await pg.waitForFunction(() => /готово/.test(document.querySelector('.sk-prev-n')?.textContent || ''), null, { timeout: 8000 });
+const prevs = await pg.$$eval('.sk-prev-imgs img', els => els.map(e => [e.naturalWidth, e.naturalHeight, e.src.slice(0, 5)]));
+ok(prevs.length === 2 && prevs.every(([w, h, u]) => w <= 360 && h <= 480 && u === 'blob:'), `превью маленькие, не сами скрины: ${JSON.stringify(prevs)}`);
 await pg.waitForTimeout(200);
 await pg.screenshot({ path: `${SHOTS}/11-sk-import.png` });
+await pg.evaluate(() => { window.__fileLog = []; });
 await pg.click('[data-sk="imp-go"]');
+await pg.waitForFunction(() => (window.__fileLog || []).some(f => f.name === 'shkaf.json' && (JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(f.body), c => c.charCodeAt(0)))).sets || []).filter(x => x.pending && x.src.type === 'img').length === 2), null, { timeout: 8000 });
+ok(true, 'обе подборки легли на сервер сразу, ещё до разбора (упадёт вкладка — не пропадут)');
 await pg.waitForFunction(() => document.querySelectorAll('.sk-card:not(.pend)').length >= 1 && !document.querySelector('.sk-card.pend'), null, { timeout: 15000 });
 await pg.waitForTimeout(1100);
 const sk = await pg.evaluate(() => JSON.parse(localStorage.getItem('shkaf_backup_v1') || '{}'));
@@ -200,6 +213,17 @@ ok(items.length === 4, `хэды не задублировались между 
 ok(items.some(i => i.conflict) && !items.find(i => i.conflict).worn, 'спор с каноном — не надет');
 ok(items.filter(i => i.worn).length === 2, 'без споров — сразу надето (18+ ушло в Будуар)');
 ok(items.some(i => /\{\{user\}\}/.test(i.t)), '«you» → {{user}}');
+const pics = await pg.evaluate(async () => {
+    const d = JSON.parse(localStorage.getItem('shkaf_backup_v1') || '{}');
+    const dim = (u) => new Promise(r => { const i = new Image(); i.onload = () => r([i.naturalWidth, i.naturalHeight]); i.onerror = () => r([0, 0]); i.src = u; });
+    const out = [];
+    for (const s of d.sets.filter(x => x.src.type === 'img')) out.push({ full: await dim(s.img), thumb: await dim(s.thumb), mime: s.img.slice(5, 15) });
+    return out;
+});
+ok(pics.length === 2 && pics.every(p => p.full[0] && p.full[0] <= 1400 && p.full[1] <= 4800 && p.thumb[0] <= 360 && p.thumb[1] <= 480 && p.mime === 'image/jpeg'), `в шкаф — JPEG ≤1400, превью ≤360: ${JSON.stringify(pics)}`);
+ok(pics.some(p => p.full[0] === 1179 && p.full[1] === 2556), 'скрин айфона не ужат — текст читается как есть');
+const covers = await pg.$$eval('.sk-grid .sk-cover img', els => els.map(e => e.naturalWidth));
+ok(covers.length >= 2 && covers.every(w => w && w <= 360) && !(await pg.$('.sk-cover i')), `обложки в сетке — превью, без размытого слоя: ${covers.join(', ')}`);
 await pg.screenshot({ path: `${SHOTS}/12-sk-sets.png` });
 await pg.click('.sk-card:not(.pend) .sk-card-img >> nth=0');
 await pg.waitForSelector('.sk-sheet-host.in');
@@ -228,6 +252,18 @@ const rules = await pg.evaluate(() => window.__mods.find(x => x.id === 'shkaf').
 ok(/ЖЁСТКИЕ ПРАВИЛА ПЕРСОНАЖА — Bucky/.test(rules) && /греет руки Hedy/.test(rules) && /лицом к двери/.test(rules) && !/ведёт/.test(rules), 'правила: надетое целиком, {{user}} → Hedy, холодильник тоже, 18+ — у Будуара');
 ok(await pg.evaluate(() => /греет руки/.test(globalThis.Shkaf.rulesFor('Bucky Barnes'))), 'OOC-радару — надетое');
 await pg.click('[data-sk="view"][data-v="fridge"]').catch(() => {});
+// скрин, на котором вкладка уже трижды падала, больше не разбирается сам — ждёт «Повторить»
+const loop = await pg.evaluate(async () => {
+    const S = await import('/shkaf/store.js'); const C = await import('/shkaf/core.js'); const U = await import('/shkaf/ui.js');
+    const calls = window.__asked?.length || 0;
+    const s = C.fixSet({ pending: true, tries: 3, src: { type: 'img', img: '/nope.jpg' } });
+    S.get().sets.push(s);
+    await U.runQueue();
+    const t = S.get().sets.find(x => x.id === s.id);
+    S.get().sets = S.get().sets.filter(x => x.id !== s.id); S.save(true);
+    return { err: t.err, pending: t.pending, asked: (window.__asked?.length || 0) - calls };
+});
+ok(!loop.pending && /перезагружалась/.test(loop.err) && loop.asked === 0, `скрин, ронявший вкладку, не крутится по кругу: ${loop.err}`);
 
 ok(!errors.length, `консоль чистая${errors.length ? `: ${errors.slice(0, 4).join(' | ')}` : ''}`);
 await b.close();
