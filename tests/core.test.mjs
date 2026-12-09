@@ -206,3 +206,26 @@ test('данные чинятся и переживают мусор', () => {
     assert.equal(d.profiles.x.kinks[0].chance, 0);
     assert.equal(d.fantasies.length, 1);
 });
+
+test('⭐ образцы из постов: свежий первым, без повторов, в промпт — по концу фразы', () => {
+    const ex = C.addEx(['«Вот так, куколка»', 'старый'], 'Он выдыхает ей в висок: «Хорошая».');
+    assert.equal(ex[0], 'Он выдыхает ей в висок: «Хорошая».');
+    assert.equal(C.addEx(ex, '  «вот так,  куколка» ').length, 3, 'тот же образец не дублируется');
+    assert.equal(C.addEx(ex, '«Вот так, куколка»')[0], '«Вот так, куколка»', 'повтор поднимается наверх');
+    const many = Array.from({ length: 12 }, (_, n) => `образец ${n}`).reduce((l, t) => C.addEx(l, t), []);
+    assert.equal(many.length, 8);
+    assert.equal(many[0], 'образец 11', 'старые уходят с хвоста');
+    assert.deepEqual(C.addEx(['a'], '   '), ['a']);
+    const long = 'Он ведёт ладонью по её спине, медленно, будто запоминает. «Вот так», — шепчет он хрипло. '.repeat(8);
+    const cut = C.cutEx(long);
+    assert.ok(cut.length <= 420 && /[.»]$/.test(cut), cut);
+    assert.ok(!cut.includes('\n'));
+    assert.equal(C.cutEx('коротко.'), 'коротко.');
+    const b = mk('Bucky Barnes');
+    const h = mk('Hedy Barlow');
+    C.addFromCatalog(b, 'praise', { chance: 100, role: 'gives', ex: [long] });
+    const out = C.buildPrompt({ people: [{ key: b.key, name: b.name, p: b, partner: { name: h.name, p: h } }, { key: h.key, name: h.name, user: true, p: h, partner: { name: b.name, p: b } }], mood: { intimOn: true }, heat: { live: true, phase: 'act' }, scene: {}, rng: () => 0, settings: {}, userName: 'Hedy Barlow' });
+    const m = out.life.match(/Как звучит: «([^»]*(?:»[^»]*)*?)»/);
+    assert.ok(m, out.life);
+    assert.ok(out.life.length < 2200, `длинный образец не раздувает заметку: ${out.life.length}`);
+});

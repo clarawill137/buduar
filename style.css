@@ -83,6 +83,13 @@ select.bd-in { appearance: none; -webkit-appearance: none; }
 .bd-tag button, .bd-soft button, .bd-ex button, .bd-wish button, .bd-g button { border: 0; background: none; color: var(--bd-dim); font-size: 13px; padding: 2px 6px; }
 .bd-soft, .bd-ex, .bd-wish { display: flex; align-items: flex-start; gap: 6px; padding: 7px 4px; border-bottom: 1px dashed var(--bd-line); font-size: 14px; }
 .bd-soft span, .bd-ex span, .bd-wish span { flex: 1; }
+/* ⭐ образец из поста */
+.bd-ln-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; }
+.bd-ln { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 13px; border: 1px solid var(--bd-line2); background: var(--bd-card2); color: var(--bd-text); font: inherit; font-size: 14px; }
+.bd-ln span { min-width: 0; overflow-wrap: anywhere; }
+.bd-ln small { flex: none; color: var(--bd-dim); font-size: 11px; }
+.bd-ln.near { border-color: var(--bd-rose); background: rgba(var(--lf-rose-rgb, 217, 104, 123), .12); }
+.bd-ln:active { background: rgba(var(--lf-rose-rgb, 217, 104, 123), .2); }
 .bd-wish i { font-style: normal; color: var(--bd-rose2); font-size: 12px; }
 .bd-wish.voiced span { color: var(--bd-text2); }
 .bd-auto { margin: 10px 0 4px; padding: 9px 11px; border-radius: 12px; background: var(--bd-bg2); border: 1px dashed var(--bd-line2); font-size: 13px; }

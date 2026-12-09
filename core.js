@@ -5,7 +5,7 @@
 import { str, txt, arr, num, clamp, uid, norm, similar, short } from './kit.js';
 import { KINKS, LIMITS, STYLES, PHASES, TONES, ROUGH_TONES, POWER_WORDS, FM_MAP, LANGS, WHERE, catKink, limitById, styleById, presetById } from './catalog.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';
 
 // ───────────── настройки ─────────────
 
@@ -105,7 +105,7 @@ function fixLine(x) {
     if (!x || typeof x !== 'object' || !txt(x.t)) return null;
     return { id: str(x.id) || uid('l'), t: txt(x.t) };
 }
-function fixGesture(g) {
+export function fixGesture(g) {
     if (typeof g === 'string') g = { t: g };
     if (!g || typeof g !== 'object' || !txt(g.t)) return null;
     return { id: str(g.id) || uid('g'), t: txt(g.t), power: clamp(Math.round(num(g.power, 3)), 1, 5), chance: clamp(Math.round(num(g.chance, 40)), 0, 100), where: WHERE.some(x => x[0] === g.where) ? g.where : 'any', ex: arr(g.ex).map(txt).filter(Boolean).slice(0, 4) };
@@ -119,6 +119,24 @@ function fixFantasy(x) {
     if (typeof x === 'string') x = { t: x };
     if (!x || typeof x !== 'object' || !txt(x.t)) return null;
     return { id: str(x.id) || uid('f'), t: txt(x.t), who: arr(x.who).map(x => str(x)).filter(Boolean), where: txt(x.where), done: !!x.done };
+}
+
+/** ⭐ Образец к фетишу или жесту: свежий — первым, без повторов, не больше 8. */
+export function addEx(list, t) {
+    const s = txt(t);
+    if (!s) return arr(list).slice(0, 8);
+    return [s, ...arr(list).filter(x => norm(x) !== norm(s))].slice(0, 8);
+}
+
+/** Образец в промпт — до n знаков, по концу фразы (абзац из поста бывает длинным). */
+export function cutEx(t, n = 420) {
+    const s = txt(t).replace(/\s*\n+\s*/g, ' ');
+    if (s.length <= n) return s;
+    const cut = s.slice(0, n);
+    let end = -1;
+    for (const m of cut.matchAll(/[.!?…]+["»”)]*(?=\s)/g)) end = m.index + m[0].length;
+    if (end > n * 0.4) return cut.slice(0, end).trim();
+    return `${cut.replace(/\s+\S*$/, '').trim()}…`;
 }
 
 export function fixKink(k0) {
@@ -297,7 +315,7 @@ function kinkLine(x, P, pr, scene) {
     const what = k.text || catKink(k.k)?.d || k.name;
     const st = x.e.st === 'once' ? ' (у них это было однажды — уже без неловкости первого раза, но и не привычка)' : '';
     const mb = x.e.maybe ? ` (осторожно: «может быть»${x.e.pk?.state === 'maybe' && pn ? ` у ${pn}` : ''} — только если откликнется)` : '';
-    const ex = k.ex.length ? ` Как звучит: «${unq(k.ex[Math.floor(Math.abs(x.roll) % k.ex.length)])}»` : '';
+    const ex = k.ex.length ? ` Как звучит: «${unq(cutEx(k.ex[Math.floor(Math.abs(x.roll) % k.ex.length)]))}»` : '';
     return `${nm} — ${k.name} (${roleText(k, nm, pn)}, ${POWER_WORDS[pw]}): ${what}${st}${mb}.${ex}`;
 }
 
@@ -383,7 +401,7 @@ export function buildPrompt(I) {
             const lt = langTop(p);
             if (lt.length) bits.push(`любит ${lt.join(' и ')}`);
             const g = gestureFor(p, I.where || 'home', rng);
-            if (g && Math.floor(rng() * 100) + 1 <= Math.max(g.chance, 35)) bits.push(`к месту (кубик): ${g.t}${g.ex.length ? ` — например: «${g.ex[0]}»` : ''}`);
+            if (g && Math.floor(rng() * 100) + 1 <= Math.max(g.chance, 35)) bits.push(`к месту (кубик): ${g.t}${g.ex.length ? ` — например: «${unq(cutEx(g.ex[0], 300))}»` : ''}`);
             if (p.romance.melts.length) bits.push(`растапливает: ${p.romance.melts.map(x => x.t).join('; ')}`);
             if (p.romance.hurts.length) bits.push(`ранит — не делать: ${p.romance.hurts.map(x => x.t).join('; ')}`);
             if (bits.length) life.push(`[Будуар — как любит ${nm}: ${bits.join('. ')}.]`);

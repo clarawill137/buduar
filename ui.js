@@ -5,7 +5,7 @@
 import * as C from './core.js';
 import * as S from './store.js';
 import * as AI from './ai.js';
-import { str, txt, arr, num, clamp, esc, norm, short, plural } from './kit.js';
+import { str, txt, arr, num, clamp, esc, norm, short, plural, similar } from './kit.js';
 import { KINKS, CATS, LIMITS, STYLES, PRESETS, PHASES, TONES, STATES, ROLES, WITH, LANGS, WHERE, GESTURES, catKink, limitById, styleById, catName, toneName, phaseName } from './catalog.js';
 
 const ctx = () => SillyTavern.getContext();
@@ -21,7 +21,7 @@ export function cfg() {
 }
 export const saveCfg = () => { try { ctx().saveSettingsDebounced(); } catch { /* */ } };
 
-const ui = { tab: 'passion', who: '', filter: 'all', mach: { vibes: ['canon'], n: 4, dice: true, busy: false, cards: [] }, chemB: '', open: new Set(), busy: new Set() };
+const ui = { tab: 'passion', who: '', line: null, filter: 'all', mach: { vibes: ['canon'], n: 4, dice: true, busy: false, cards: [] }, chemB: '', open: new Set(), busy: new Set() };
 
 // ───────────── люди, ключи, профили ─────────────
 
@@ -266,7 +266,7 @@ export function closeSheet() {
     ui.sheet = null;
     return true;
 }
-function repaintSheet() { if (ui.sheet?.kind === 'kink') kinkSheet(ui.sheet.key, ui.sheet.id, true); }
+function repaintSheet() { if (ui.sheet?.kind === 'kink') kinkSheet(ui.sheet.key, ui.sheet.id, true); else if (ui.sheet?.kind === 'line') lineSheet(true); }
 
 function kinkSheet(key, id, again = false) {
     const p = S.get().profiles[key];
@@ -546,6 +546,54 @@ function viewCfg() {
     </div>`;
 }
 
+// ───────────── ⭐ образец из поста: «✎ править» Life → тап по абзацу → «🌹 В Будуар» ─────────────
+
+/** Абзац живого поста — образцом «как это звучит у него» к фетишу или жесту. who — чей абзац (говорящий). */
+export async function fromLine(i, line, sent = '', who = '') {
+    const t = txt(line);
+    if (!t) { toast('info', 'Пустой абзац'); return; }
+    const was = isOpen();
+    await open(ui.tab === 'tender' ? 'tender' : 'passion', who);
+    if (!isOpen()) return;
+    ui.line = { i: num(i, 0), line: t, sent: txt(sent), who: ui.who, only: false, solo: !was };
+    lineSheet();
+}
+
+function lineSheet(again = false) {
+    const L = ui.line;
+    if (!L) return;
+    const p = prof(L.who);
+    const t = L.only && L.sent ? L.sent : L.line;
+    const score = (k) => similar(t, `${k.name} ${k.text} ${catKink(k.k)?.d || ''} ${k.ex.join(' ')}`);
+    const kinks = p.kinks.filter(k => k.state !== 'no').map(k => ({ k, s: score(k) })).sort((a, b) => b.s - a.s);
+    const near = new Set(kinks.filter(x => x.s >= 0.06).slice(0, 3).map(x => x.k.id));
+    const gest = arr(p.romance?.gestures);
+    const people = cast();
+    ui.sheet = { kind: 'line' };
+    const html = `
+        <div class="bd-hint">Пост #${L.i} — образцом «как это звучит у ${esc(short(p.name))}». Модели уходит один из образцов, когда фетиш выпал на кубике (до ~420 знаков, по концу фразы). Подрежь, если длинно.</div>
+        <textarea class="bd-in" rows="5" data-bd-new="line-t">${esc(t)}</textarea>
+        ${L.sent && L.sent !== L.line ? `<div class="bd-row">${chip(L.only, 'ln-only', '', L.only ? '✓ только фраза под пальцем' : 'только фраза под пальцем', 'sm')}</div>` : ''}
+        ${people.length > 1 ? `<label class="bd-l">Чей образец</label><div class="bd-row wrap">${people.map(n => chip(same(n, L.who), 'ln-who', `data-v="${esc(n)}"`, `${avatar(n, 'xs')} ${esc(short(n))}`, 'sm')).join('')}</div>` : ''}
+        <label class="bd-l">К фетишу${near.size ? ' <small>⭐ — похоже по словам</small>' : ''}</label>
+        ${kinks.length ? `<div class="bd-ln-list">${kinks.map(({ k }) => `<button class="bd-ln${near.has(k.id) ? ' near' : ''}" data-bd="ln-k" data-id="${esc(k.id)}"><span>${near.has(k.id) ? '⭐ ' : ''}${esc(k.name)}</span><small>${stLabel(k.state)[2]} · ${k.ex.length ? `${k.ex.length} обр.` : 'без образцов'}</small></button>`).join('')}</div>` : '<div class="bd-hint">Фетишей пока нет — заведи новый ниже.</div>'}
+        ${gest.length ? `<label class="bd-l">К жесту нежности</label><div class="bd-ln-list">${gest.map(g => `<button class="bd-ln" data-bd="ln-g" data-id="${esc(g.id)}"><span>💗 ${esc(str(g.t, 70))}</span><small>${g.ex.length ? `${g.ex.length} обр.` : 'без образцов'}</small></button>`).join('')}</div>` : ''}
+        <label class="bd-l">Или новое</label>
+        <div class="bd-add2"><input class="bd-in" data-bd-new="line-name" placeholder="как назвать: фетиш или жест"><button class="bd-btn" data-bd="ln-new">＋ фетиш</button><button class="bd-btn" data-bd="ln-newg">＋ жест</button></div>`;
+    if (again) { const b = document.querySelector('#bd-app .bd-sheet-b'); if (b) { const typed = b.querySelector('[data-bd-new="line-name"]')?.value || ''; b.innerHTML = html; if (typed) b.querySelector('[data-bd-new="line-name"]').value = typed; return; } }
+    openSheet('⭐ Образец из поста', html);
+}
+
+function lineDone(msg) {
+    const solo = !!ui.line?.solo;
+    ui.line = null;
+    S.save();
+    try { A?.updatePrompt?.(); } catch { /* */ }
+    toast('success', msg);
+    closeSheet();
+    if (solo) close(); else render();
+}
+
 // ───────────── сторож под постом ─────────────
 
 export function paint(el, id) {
@@ -598,7 +646,53 @@ async function handle(act, el, root) {
     switch (act) {
         case 'close': close(); return;
         case 'open': open(); return;
-        case 'sheet-close': closeSheet(); render(); return;
+        case 'sheet-close': ui.line = null; closeSheet(); render(); return;
+        case 'ln-only': if (ui.line) { ui.line.only = !ui.line.only; lineSheet(true); } return;
+        case 'ln-who': if (ui.line) { ui.line.who = canon(el.dataset.v); lineSheet(true); } return;
+        case 'ln-k': case 'ln-g': {
+            const L = ui.line;
+            if (!L) return;
+            const t = val('[data-bd-new="line-t"]', root);
+            if (!t) { toast('info', 'Образец пустой — оставь хоть фразу'); return; }
+            const p = prof(L.who);
+            if (act === 'ln-k') {
+                const k = p.kinks.find(x => x.id === id);
+                if (!k) return;
+                k.ex = C.addEx(k.ex, t);
+                lineDone(`⭐ образец к «${esc(k.name)}» — ${esc(short(p.name))}`);
+            } else {
+                const g = arr(p.romance?.gestures).find(x => x.id === id);
+                if (!g) return;
+                g.ex = C.addEx(g.ex, t);
+                lineDone(`💗 образец к жесту «${esc(str(g.t, 40))}» — ${esc(short(p.name))}`);
+            }
+            return;
+        }
+        case 'ln-new': case 'ln-newg': {
+            const L = ui.line;
+            if (!L) return;
+            const t = val('[data-bd-new="line-t"]', root);
+            const name = val('[data-bd-new="line-name"]', root);
+            if (!name) { toast('info', 'Назови — как этот фетиш или жест зовётся'); return; }
+            const p = prof(L.who);
+            if (act === 'ln-newg') {
+                const g = C.fixGesture({ t: name, ex: t ? [t] : [] });
+                if (!g) return;
+                p.romance.gestures.push(g);
+                lineDone(`💗 новый жест «${esc(str(g.t, 40))}» — ${esc(short(p.name))}`);
+                return;
+            }
+            const k = C.fixKink({ name: str(name, 60), state: 'yes', power: 3, chance: 40, ex: t ? [t] : [], src: 'post' });
+            if (!k) return;
+            p.kinks.push(k);
+            ui.line = null;
+            ui.who = p.name;
+            ui.tab = 'passion';
+            changed();
+            toast('success', `⭐ новый фетиш «${esc(k.name)}» — настрой силу, кубик и когда`);
+            kinkSheet(p.key, k.id);
+            return;
+        }
         case 'tab': ui.tab = el.dataset.v; render(); return;
         case 'who': ui.who = el.dataset.v; ui.mach.cards = []; render(); return;
         case 'filter': ui.filter = el.dataset.v; render(); return;

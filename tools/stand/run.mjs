@@ -143,6 +143,44 @@ await pg.waitForTimeout(300);
 ok(await pg.evaluate(() => /граница «Удушье/.test(window.__fixed?.task || '')), 'переписать без этого — через Life fix.quote');
 ok(await pg.evaluate(() => !document.querySelector('.mes[mesid="1"] .bd-guard')), 'переписано — чип ушёл');
 
+// ── ⭐ образец из поста: «✎ править» Life → тап по абзацу → «🌹 В Будуар»
+const ln = await pg.evaluate(() => { const m = window.__mods.find(x => x.id === 'buduar'); return { label: m.line?.label, run: typeof m.line?.run }; });
+ok(ln.label === 'В Будуар' && ln.run === 'function', 'мост: кнопка «🌹 В Будуар» у абзаца в «✎ править» Life');
+const PARA = 'Он выдыхает ей в висок, хрипло и тихо: «Вот так, куколка. Умница». Ладонь лежит у неё на спине, не держит — греет.';
+await pg.evaluate((t) => window.__mods.find(x => x.id === 'buduar').line.run(1, t, 'Ладонь лежит у неё на спине, не держит — греет.', 'Bucky Barnes'), PARA);
+await pg.waitForSelector('.bd-sheet-host.in');
+await pg.waitForTimeout(250);
+const lnText = await pg.innerText('.bd-sheet');
+const nearName = await pg.evaluate(() => document.querySelector('.bd-ln.near span')?.textContent || '');
+ok(/Образец из поста/.test(lnText) && /К жесту нежности/.test(lnText) && /Похвала/.test(nearName), `лист образца: похожий — ⭐ сверху (${nearName})`);
+ok(await pg.evaluate((t) => document.querySelector('[data-bd-new="line-t"]')?.value === t, PARA), 'в поле — весь абзац, можно подрезать');
+await pg.screenshot({ path: `${SHOTS}/09b-bd-line.png` });
+await pg.click('[data-bd="ln-only"]');
+await pg.waitForTimeout(150);
+ok(await pg.evaluate(() => document.querySelector('[data-bd-new="line-t"]')?.value === 'Ладонь лежит у неё на спине, не держит — греет.'), '«только фраза под пальцем»');
+await pg.click('[data-bd="ln-only"]');
+await pg.waitForTimeout(150);
+await pg.click('.bd-ln.near >> nth=0');
+await pg.waitForTimeout(1100);
+const exs = await pg.evaluate(() => Object.values(JSON.parse(localStorage.getItem('buduar_backup_v1') || '{}').profiles || {}).flatMap(p => p.kinks.filter(k => k.ex.some(e => /Ладонь лежит у неё на спине/.test(e))).map(k => `${k.name}:${k.ex.length}`)));
+ok(exs.length === 1 && /^Похвала/.test(exs[0]), `образец лёг к фетишу: ${exs.join(', ')}`);
+ok(await pg.evaluate(() => document.getElementById('bd-dialog')?.open !== true), 'открыли из поста — после выбора снова чат');
+const lifeEx = await pg.evaluate(() => { const life = window.__mods.find(x => x.id === 'buduar').prompt('normal'); const ex = Object.values(JSON.parse(localStorage.getItem('buduar_backup_v1') || '{}').profiles || {}).flatMap(p => p.kinks.filter(k => k.name === 'Похвала').flatMap(k => k.ex)); return { life, ex }; });
+const said = lifeEx.ex.find(e => lifeEx.life.includes(`Как звучит: «${e.replace(/^[«"“„']+|[»"”']+$/g, '').slice(0, 30)}`));
+ok(lifeEx.ex.length === 3 && !!said, `образцы фетиша — в заметке модели по кубику (сейчас: «${(said || '').slice(0, 40)}…»)`);
+// новый фетиш прямо из абзаца
+await pg.evaluate(() => window.__mods.find(x => x.id === 'buduar').line.run(1, 'Он прижимается губами к её виску и шепчет что-то по-бруклински, совсем тихо.', '', 'Bucky Barnes'));
+await pg.waitForSelector('.bd-sheet-host.in');
+await pg.fill('[data-bd-new="line-name"]', 'Шёпот у виска');
+await pg.click('[data-bd="ln-new"]');
+await pg.waitForTimeout(300);
+const ks = await pg.innerText('.bd-sheet');
+ok(/Шёпот у виска/.test(ks) && /по-бруклински/.test(ks), 'новый фетиш из абзаца — сразу в редактор, образец на месте');
+await pg.click('.bd-sheet-host [data-bd="sheet-close"] >> nth=1');
+await pg.waitForTimeout(250);
+await pg.click('[data-bd="close"]');
+await pg.waitForTimeout(300);
+
 // ── Шкаф: принести скрин
 await pg.evaluate(() => globalThis.Shkaf.open());
 await pg.waitForTimeout(500);

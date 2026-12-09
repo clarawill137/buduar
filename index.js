@@ -186,6 +186,8 @@ function register() {
         afterPost: (i, j, m) => afterPost(i, j, m),
         paint: (el, id) => U.paint(el, id),
         tile: { ico: '🌹', label: 'Будуар', open: () => U.open() },
+        // ⭐ «✎ править» Life → тап по абзацу → «🌹 В Будуар»: абзац образцом к фетишу или жесту (Life 1.2.1+)
+        line: { ico: '🌹', label: 'В Будуар', sub: 'этот абзац — образцом к фетишу или жесту', run: (i, line, sent, who) => U.fromLine(i, line, sent, who) },
         sceneHtml: () => '',
     });
     try { if (Array.isArray(B.joins) && !B.joins.includes(join)) B.joins.push(join); } catch { /* */ }
@@ -255,6 +257,8 @@ function registerSlash() {
 globalThis.Buduar = {
     version: C.VERSION,
     open: (tab, who) => U.open(tab, who),
+    /** ⭐ Абзац поста — образцом к фетишу или жесту (лист выбора). */
+    fromLine: (i, line, sent, who) => U.fromLine(i, line, sent, who),
     /** Life не шлёт свою строку «Вкусы в постели», когда Будуар уже ведёт вкусы. */
     owns: (what) => {
         if (!cfg().on || !S.isReady()) return false;
