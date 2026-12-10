@@ -175,6 +175,21 @@ export const GESTURES = [
     ['ставит себя между ней и толпой', 'public'],
 ];
 
+/**
+ * Режимы человека вне постели (0.2, идея — Character Chemistry Manager: у каждого в сцене своё состояние,
+ * меняет его модель или она сама). У нас его меняет Летописец Life тем же запросом, что сторож, — без меток в тексте.
+ * Секс, «после» и прелюдию ведёт Life (фазы); режимы — то, что до них и рядом. Свои режимы она заводит сама.
+ */
+export const MODES0 = [
+    { id: 'flirt', name: 'Флирт', ico: '😏', cond: 'игривое или романтическое притяжение: подколы, взгляды, комплименты, дразнит — до постели ещё далеко', auto: true },
+    { id: 'spark', name: 'Искра', ico: '🔥', cond: 'явное интимное напряжение: оба его чувствуют, близость вот-вот начнётся, но ещё ничего не началось', auto: true },
+];
+export const MODE_ICOS = ['😏', '🔥', '💋', '😈', '🫦', '💘', '💞', '💗', '🌹', '🍷', '🌙', '⚡', '🎭', '🧊', '🌧', '🗡', '🛡', '🎯', '🤍', '🖤', '💔', '😤', '😢', '😴', '🤫', '👀', '🎲', '🕯', '🛁', '🚗', '🏠', '🎄', '💍', '🩹', '🧠', '🔒', '🎁', '☕', '🌊', '✦'];
+/** Цвета тегов — под тему «Графит и вино». */
+export const TAG_COLORS = ['#d9687b', '#e6c46b', '#6fcf8e', '#6fb4cf', '#b49cf0', '#f0a27a', '#cf6fb4', '#a3958f'];
+/** Иконки режимов Character Chemistry (Font Awesome) → наши эмодзи — для переноса. */
+export const CCM_ICO = { 'fa-star': '😏', 'fa-fire': '🔥', 'fa-heart': '💗', 'fa-mug-hot': '☕', 'fa-moon': '🌙', 'fa-bolt': '⚡', 'fa-masks-theater': '🎭', 'fa-heart-crack': '💔', 'fa-face-kiss-wink-heart': '💋', 'fa-face-angry': '😤', 'fa-face-sad-tear': '😢', 'fa-snowflake': '🧊', 'fa-house': '🏠', 'fa-bed': '😴', 'fa-ring': '💍', 'fa-gift': '🎁', 'fa-eye': '👀', 'fa-lock': '🔒', 'fa-dice': '🎲', 'fa-dice-d20': '🎲', 'fa-bath': '🛁', 'fa-shield': '🛡', 'fa-shield-halved': '🛡', 'fa-wine-glass': '🍷', 'fa-martini-glass': '🍷', 'fa-water': '🌊', 'fa-brain': '🧠', 'fa-hand-holding-heart': '🤍', 'fa-crosshairs': '🎯', 'fa-ghost': '🖤' };
+
 export const catKink = (id) => KINKS.find(k => k.id === id) || null;
 export const limitById = (id) => LIMITS.find(l => l.id === id) || null;
 export const styleById = (id) => STYLES.find(s => s.id === id) || null;

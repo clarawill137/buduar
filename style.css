@@ -189,3 +189,80 @@ select.bd-in { appearance: none; -webkit-appearance: none; }
 .bd-guard .bd-btn { padding: 6px 11px; font-size: 13px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .06); color: inherit; }
 .bd-guard .bd-btn.primary { background: var(--lf-wine2, #7b2d3d); border-color: var(--lf-rose, #d9687b); }
 .bd-guard .bd-row { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* ── 0.2: профиль, режимы, общее, все профили, теги, аватар, подсказки ── */
+.bd-help { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: 4px; padding: 0; vertical-align: 2px; border-radius: 50%; border: 1px solid var(--bd-line2); background: transparent; color: var(--bd-dim); font: 600 12px var(--bd-sans) !important; }
+.bd-help-t { font-size: 15px; line-height: 1.55; color: var(--bd-text2); padding: 4px 2px 12px; }
+.bd-pult .bd-help { width: 22px; height: 22px; }
+
+.bd-prof-h { display: flex; align-items: center; gap: 10px; }
+.bd-prof-h > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.bd-prof-h b { font-family: var(--bd-serif); font-size: 18px; font-weight: 600; }
+.bd-prof-h small { color: var(--bd-dim); font-size: 12px; }
+.bd-ava.md { width: 52px; height: 52px; font-size: 20px; }
+.bd-ava.xl { width: 128px; height: 128px; font-size: 44px; border-radius: 24px; }
+.bd-ava-big { display: flex; justify-content: center; margin: 10px 0; }
+
+.bd-search { margin: 2px 0 8px; }
+.bd-tagp { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 99px; font-size: 11px; color: var(--bd-text); background: rgba(255, 255, 255, .06); border: 1px solid var(--c); background: color-mix(in srgb, var(--c) 22%, transparent); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); }
+.bd-chip.bd-tagc { border-color: var(--c); border-color: color-mix(in srgb, var(--c) 55%, transparent); }
+.bd-chip.bd-tagc.on { background: var(--bd-wine); background: color-mix(in srgb, var(--c) 35%, var(--bd-card2)); border-color: var(--c); }
+.bd-chip.soft { background: rgba(var(--lf-rose-rgb, 217, 104, 123), .14); border-color: var(--bd-rose); border-style: dashed; }
+
+.bd-k.paused { opacity: .6; border-left-style: dashed; }
+.bd-k[hidden], .bd-libc[hidden], .bd-catg[hidden], [data-q][hidden] { display: none !important; }
+
+.bd-modes-list { display: flex; flex-direction: column; gap: 6px; }
+.bd-mode-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 11px; border-radius: 14px; border: 1px solid var(--bd-line); background: var(--bd-bg2); }
+.bd-mode-ico { font-size: 22px; flex: none; width: 30px; text-align: center; }
+.bd-mode-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bd-mode-t b { font-size: 15px; }
+.bd-mode-t b i { font-style: normal; font-weight: 400; color: var(--bd-dim); font-size: 12px; }
+.bd-mode-t small { color: var(--bd-dim); font-size: 12px; }
+.bd-mode-n { font-style: normal; color: var(--bd-rose2); font-size: 12px; flex: none; }
+.bd-modes { margin: 2px 0 8px; }
+.bd-icos .bd-chip { min-width: 40px; font-size: 18px; padding: 3px 6px; }
+.bd-sub { margin: 14px 0 4px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--bd-rose); background: rgba(var(--lf-rose-rgb, 217, 104, 123), .07); }
+.bd-sub > b { font-family: var(--bd-serif); font-size: 16px; }
+
+.bd-c { gap: 6px; }
+.bd-c-name { border: 0; background: none; padding: 0; text-align: left; flex: 1; min-width: 0; }
+.bd-c-t { border: 0; background: none; padding: 0; text-align: left; }
+.bd-sw-t { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--bd-dim); flex: none; }
+.bd-sw-t input { width: 18px; height: 18px; accent-color: var(--bd-rose); }
+
+.bd-lib { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.bd-libc { display: flex; align-items: stretch; gap: 6px; }
+.bd-libc-m { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; text-align: left; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--bd-line); background: var(--bd-bg2); }
+.bd-libc-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.bd-libc-t small { color: var(--bd-dim); font-size: 12px; }
+.bd-libc-t small i { font-style: normal; color: var(--bd-rose2); }
+.bd-x.sm { width: 34px; height: auto; min-height: 34px; border-radius: 12px; font-size: 15px; align-self: center; }
+
+.bd-tagrow { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--bd-line); }
+.bd-tagrow .bd-row { grid-column: 1 / 2; }
+.bd-tagrow .bd-x { grid-row: 1; grid-column: 2; }
+.bd-swatch { width: 26px; height: 26px; flex: none; border-radius: 50%; border: 2px solid transparent; background: var(--c); }
+.bd-swatch.on { border-color: var(--bd-text); }
+
+.bd-paste { min-height: 54px; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--bd-line2); background: var(--bd-bg2); color: var(--bd-dim); font-size: 13px; -webkit-user-select: text; user-select: text; }
+.bd-paste:empty::before { content: 'тап сюда → «Вставить»'; }
+.bd-paste img { max-width: 100%; max-height: 120px; }
+
+.bd-last > div { font-size: 13px; padding: 4px 0; border-bottom: 1px dashed var(--bd-line); }
+.bd-last > div small { color: var(--bd-dim); }
+.bd-pult-p.muted { opacity: .65; }
+.bd-pult-p.muted .bd-row:not(.bd-modes) { filter: grayscale(.6); }
+
+/* под постом: «что ушло» и смена режима — модели не уходит */
+.bd-ind { margin: 4px 0 2px; font: 12px/1.4 var(--lf-sans, -apple-system, sans-serif); color: var(--lf-dim, #a3958f); opacity: .9; }
+
+/* плавающая 🌹 */
+#bd-fab { position: fixed; z-index: 9990; width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--lf-line2, rgba(236, 222, 216, .25)); background: var(--lf-card, #221b1e); color: #fff; font-size: 22px; line-height: 1; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; padding: 0; }
+#bd-fab.on { border-color: var(--lf-rose, #d9687b); box-shadow: 0 0 0 2px rgba(217, 104, 123, .35), 0 6px 18px rgba(0, 0, 0, .35); }
+#bd-fab .bd-fab-n { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--lf-rose, #d9687b); color: #fff; font: 700 11px/18px -apple-system, sans-serif; font-style: normal; text-align: center; }
+#bd-fab .bd-fab-n:empty { display: none; }
+/* выключатели с подсказкой: галочка не сжимается, подсказка — строкой ниже, а не колонкой сбоку */
+.bd-check { display: grid; grid-template-columns: 20px 1fr; column-gap: 8px; row-gap: 2px; align-items: start; }
+.bd-check input { margin: 1px 0 0; flex: none; }
+.bd-check small { grid-column: 2; color: var(--bd-dim); font-size: 12px; line-height: 1.3; }

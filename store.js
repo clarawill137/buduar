@@ -76,5 +76,12 @@ export function save(now = false) {
     timer = setTimeout(() => { flush(); }, now ? 0 : 800);
 }
 
+/** Копия нынешнего на сервер под другим именем (перед «Заменить всё из файла»): buduar.<suffix>.json. */
+export async function backupAs(suffix) {
+    const json = JSON.stringify(data);
+    try { localStorage.setItem(`${LS}_${suffix}`, json); } catch { /* места нет — не страшно */ }
+    await upload(fileName.replace(/\.json$/, `.${suffix}.json`), json);
+}
+
 /** Для тестов и стенда. */
 export function _set(d) { data = fixData(d); loaded = true; }

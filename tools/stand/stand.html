@@ -58,13 +58,19 @@ const route = (messages) => {
 // ── таверна
 const chat = [{ name: 'Hedy Barlow', is_user: true, mes: 'Иди ко мне.' }, { name: 'Bucky Barnes', is_user: false, mes: 'Баки целует её. Его ладонь легла на её горло, и она выдохнула. Он шепчет её имя.' }];
 window.__prompts = {};
+window.__ev = {};
+window.__emit = (ev, ...a) => (window.__ev[ev] || []).forEach(f => f(...a));
+window.__recs = [];
 const chatMetadata = {};
 const extensionSettings = { connectionManager: { profiles: [{ id: 'p1', name: 'Grok' }, { id: 'p2', name: 'Gemini Eye' }] }, wardrobe: {} };
 const ctx = {
   name1: 'Hedy Barlow', name2: 'Bucky Barnes', groupId: 'g1', chatId: 'c1', chat, characters: [{ name: 'Bucky Barnes', avatar: 'bucky.png' }], groups: [{ id: 'g1', name: 'Свадьба' }],
   chatMetadata, extensionSettings, saveSettingsDebounced() {}, saveMetadataDebounced() {}, getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
   setExtensionPrompt: (k, v) => { window.__prompts[k] = v; }, extension_prompt_types: { IN_CHAT: 1 }, extension_prompt_roles: { SYSTEM: 0 },
-  eventSource: { on() {} }, event_types: {}, eventTypes: {},
+  // события таверны: расширки подписываются, стенд их зовёт (window.__emit)
+  eventSource: { on(ev, fn) { (window.__ev[ev] ||= []).push(fn); } },
+  event_types: Object.fromEntries(['CHAT_CHANGED', 'CHARACTER_MESSAGE_RENDERED', 'MESSAGE_UPDATED', 'MORE_MESSAGES_LOADED', 'MESSAGE_RECEIVED', 'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'MESSAGE_SWIPE_DELETED', 'MESSAGE_EDITED'].map(k => [k, k])), eventTypes: {},
+  getCurrentChatId: () => 'c1',
   SlashCommandParser: { addCommandObject() {} }, SlashCommand: { fromProps: (x) => x },
   ConnectionManagerRequestService: { sendRequest: async (id, messages) => ({ content: route(messages) }) },
 };
@@ -87,7 +93,7 @@ const api = {
   lore: { card: (w) => `${w}: карточка.`, core: () => 'ядро', about: async () => 'лор', key: (w) => String(w), coreAdd: () => true },
   askModel: async (messages) => route(messages), askJson: async (m) => JSON.parse(route(m)), askDeepJson: async (m) => JSON.parse(route(m)),
   refData: async (p) => p, fileToJpeg: (f) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); }), uploadImage: async (d) => d,
-  drawPicture: async () => POL, shelf: { tracker: (t) => trackers.push(t) }, fix: { quote: async (i, q, task) => { window.__fixed = { i, q, task }; } },
+  drawPicture: async () => POL, shelf: { tracker: (t) => trackers.push(t), recs: (f) => window.__recs.push(f) }, fix: { quote: async (i, q, task) => { window.__fixed = { i, q, task }; } },
 };
 globalThis.LifeBridge = { version: '1.2.0', joins: [], api, register(m) { if (mods.some(x => x.id === m.id)) return false; mods.push(m); m.init?.(this.api); return true; }, modules: () => mods.map(m => m.id) };
 window.__mods = mods;
