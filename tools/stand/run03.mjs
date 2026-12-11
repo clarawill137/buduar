@@ -1,6 +1,8 @@
-// Стенд 0.2: режимы (флирт, искра, свои), общее, лимит, все профили, теги, файлы, перенос из Character Chemistry,
-// журнал поста (свайп и удаление откатывают), «что ушло» под постом и в «Что записал пост», плавающая 🌹.
-// node tools/stand/run02.mjs [папка снимков]   (клоны рядом: /home/claude/{buduar,shkaf,life}, Chrome, playwright)
+// Стенд 0.3 (её вопрос 11.12 «Не забудь что у нас пульты есть. Там Нико никого не дублирует?»): вайбы горят по Life
+// («Внутри» и «Поведение на сцену»), своих режимов, вопроса Летописцу, строки под постом и плавающей 🌹 нет; «🌐 Общее»
+// переезжает в Life → Правила сцены; «в постели» из Life «Внутри» — в основу. Плюс всё из 0.2: лимит, все профили, теги,
+// файлы, Character Chemistry, журнал поста (свайп и удаление откатывают), «Что записал пост».
+// node tools/stand/run03.mjs [папка снимков]   (клоны рядом: /home/claude/{buduar,shkaf,life}, Chrome, playwright)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +12,7 @@ const require = createRequire(import.meta.url);
 const TOOLS = process.env.NODE_TOOLS || '/opt/npm-tools/node_modules';
 const { chromium } = require(`${TOOLS}/playwright`);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..');
-const SHOTS = process.argv[2] || '/tmp/stand-bd02';
+const SHOTS = process.argv[2] || '/tmp/stand-bd03';
 fs.mkdirSync(SHOTS, { recursive: true });
 
 const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
@@ -57,6 +59,14 @@ pg.on('pageerror', e => errors.push(String(e)));
 pg.on('console', m => { if (m.type() === 'error' && !/net::ERR_|404|Failed to load resource/.test(m.text())) errors.push(m.text()); });
 const answers = [];
 pg.on('dialog', async (d) => { const a = answers.shift(); if (d.type() === 'prompt') await d.accept(a ?? ''); else await d.accept(); });
+// данные 0.2 в браузере: своё «🌐 Общее» и свой режим с условием — 0.3 должен перенести и переложить на Life
+await pg.addInitScript(() => {
+    if (sessionStorage.getItem('bd-seeded')) return;
+    sessionStorage.setItem('bd-seeded', '1');
+    localStorage.setItem('buduar_backup_v1', JSON.stringify({ v: 2, profiles: {}, fantasies: [], tags: [],
+        modes: [{ id: 'flirt', name: 'Флирт', ico: '😏', cond: 'x', auto: true }, { id: 'spark', name: 'Искра', ico: '🔥', cond: 'y', auto: true }, { id: 'mold00001', name: 'Скучает', ico: '🌙', cond: 'тоскует по ней в разлуке', auto: true }],
+        common: [{ id: 'c1', name: 'Деталь звука', text: 'в каждом ответе — один звук дома к месту', chance: 60, power: 2, phases: [], modes: [], on: true }, { id: 'c2', name: 'Тягуче', text: 'медленно, никуда не торопиться', chance: 100, power: 4, phases: ['fore', 'act'], modes: [], on: true }] }));
+});
 await pg.goto(url);
 await pg.waitForFunction('window.__ready === true', null, { timeout: 15000 });
 
@@ -67,124 +77,144 @@ const shot = (n) => pg.screenshot({ path: `${SHOTS}/${n}.png` });
 const change = (sel, v) => pg.$eval(sel, (e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, v);
 const tap = async (sel) => { await pg.click(sel); await pg.waitForTimeout(160); };
 const prompt = () => pg.evaluate(() => { const m = window.__mods.find(x => x.id === 'buduar'); return { life: m.prompt('normal'), end: window.__prompts.zzz_life_zz_buduar || '' }; });
+const life = (who, st, beh) => pg.evaluate(([w, s0, b0]) => { window.__lifeState[w] = s0 ? { id: s0 } : null; window.__lifeBeh[w] = b0 || {}; }, [who, st, beh]);
 
-// сцена — вне постели (флирт и искра — до неё)
+// ── загрузка: 0.2 → 0.3
+await pg.waitForFunction(() => import('/buduar/store.js').then(S => S.isReady()), null, { timeout: 5000 });
+await pg.waitForTimeout(300);
+const mig = await P("({ common: d.common.length, modes: d.modes.map(m => [m.id, m.life.join(','), 'cond' in m]), rules: window.__rules })");
+ok(mig.common === 0 && mig.rules.length === 2, `🌐 Общее 0.2 переехало в Life → Правила сцены: ${mig.rules.map(r => r.name).join(', ')}`);
+const r1 = mig.rules.find(r => r.name === 'Деталь звука');
+const r2 = mig.rules.find(r => r.name === 'Тягуче');
+ok(r1?.always === true && r1.chance === 60 && r1.prio === 1 && r1.src === 'buduar' && r2?.always === false && r2.when === 'в сцене близости: прелюдия или секс' && r2.chance === 100 && r2.prio === 3, 'правила: «всегда» с шансом 60 и «когда: прелюдия или секс» — шанс и сила при них');
+ok(await pg.evaluate(() => window.__toasts.some(([, h]) => /Общее переехало в Life → Правила сцены: 2/.test(h))), 'тост о переезде');
+ok(JSON.stringify(mig.modes) === JSON.stringify([['flirt', 'st:playful,beh:flirt,beh:tease', false], ['spark', 'st:aroused,beh:desire', false], ['mold00001', 'st:sad,beh:needy', false]]), `вайбы: заводские — на Life, свой «Скучает» — по словам на «тоскует, тянется» (${JSON.stringify(mig.modes)})`);
+
+// сцена — вне постели
 await pg.evaluate(() => { LifeBridge.api.chatMeta().heat = {}; window.__mood = { intimOn: false, intimLevel: 0, tone: '', toneManual: '', bondOn: false }; });
 await pg.evaluate(() => globalThis.Buduar.open('passion', 'Bucky Barnes'));
 await pg.waitForTimeout(700);
-await P("(() => { U.prof('Hedy Barlow'); const p = U.prof('Bucky Barnes'); C.applyPreset(p, 'gentle'); C.addFromCatalog(p, 'tease', { chance: 100 }); C.addFromCatalog(p, 'praise', { chance: 100 }); C.addFromCatalog(p, 'whisper', { chance: 30 }); S.save(true); U.render(); return true; })()");
+await P("(() => { U.prof('Hedy Barlow'); const p = U.prof('Bucky Barnes'); C.applyPreset(p, 'gentle'); C.addFromCatalog(p, 'tease', { chance: 100 }); C.addFromCatalog(p, 'praise', { chance: 100 }); C.addFromCatalog(p, 'whisper', { chance: 30, state: 'fantasy' }); S.save(true); U.render(); return true; })()");
 await pg.waitForTimeout(200);
 const tabs = await pg.$$eval('.bd-tab', els => els.map(e => e.innerText.trim()));
-ok(tabs.length === 8 && tabs.some(t => /Общее/.test(t)) && tabs.includes('📚'), `вкладки: ${tabs.join(' · ')}`);
+ok(tabs.length === 7 && !tabs.some(t => /Общее/.test(t)) && tabs.includes('📚'), `вкладки: ${tabs.join(' · ')} — «🌐 Общее» ушло в Life`);
 
-// ── профиль: лимит, тег
+// ── профиль: лимит, тег, 🔕
 await tap('[data-bd="prof-tog"]');
 await tap('[data-bd="p-max"][data-v="1"]');
 answers.push('40-е');
 await tap('[data-bd="tag-new"][data-for="p"]');
 const pr = await P("({ max: d.profiles['Bucky Barnes'].max, tags: d.profiles['Bucky Barnes'].tags.map(id => d.tags.find(t => t.id === id)?.name) })");
 ok(pr.max === 1 && pr.tags.includes('40-е'), `профиль: за ответ ${pr.max}, теги ${pr.tags.join(',')}`);
+ok(/🔕 Без Будуара в этом чате/.test(await pg.innerText('.bd-prof')) && !/Молчать/.test(await pg.innerText('.bd-prof')), '🔕 — «Без Будуара в этом чате», не «молчать» (молчит — это у группы Life)');
 await shot('20-prof');
 
-// ── 🎭 режимы: «как у него», фетиш к режиму, свой режим
-const mc = await pg.innerText('.bd-body');
-ok(/🎭 Режимы/.test(mc) && /Флирт/.test(mc) && /Искра/.test(mc), 'карточка «🎭 Режимы» в Страсти');
+// ── 🎭 вайбы: горят по Life
+let mc = await pg.innerText('.bd-body');
+ok(/🎭 Вайбы/.test(mc) && /Флирт/.test(mc) && /Искра/.test(mc) && /Сейчас по Life: ничего/.test(mc) && !/Режимы/.test(mc), 'карточка «🎭 Вайбы»: сейчас по Life — ничего');
+await life('Bucky Barnes', 'playful', {});
+await P('(U.render(), true)');
+mc = await pg.innerText('.bd-body');
+ok(/Сейчас по Life: игрив → 😏 Флирт/.test(mc) && (await pg.$$('.bd-mode-row.lit')).length === 1, 'Life «Внутри»: игрив → горит 😏 Флирт');
 await tap('[data-bd="mode-open"][data-v="flirt"]');
 await pg.waitForSelector('.bd-sheet-host.in');
+const sheetT = await pg.innerText('.bd-sheet');
+ok(/Горит, когда в Life/.test(sheetT) && /Внутри — состояние/.test(sheetT) && /Поведение — искра/.test(sheetT) && !/Летописец включает сам|Когда включается/.test(sheetT), 'лист вайба: чипы Life (состояния и поведение), без своего условия и «Летописец включает»');
+const lit = await pg.$$eval('[data-bd="mode-life"].on', els => els.map(e => e.dataset.v));
+ok(JSON.stringify(lit.sort()) === JSON.stringify(['beh:flirt', 'beh:tease', 'st:playful']), `флирт горит на: ${lit.join(', ')}`);
 await change('[data-bd-mnote="note"]', 'подкалывает её по-бруклински, улыбается краем рта, зовёт «куколка»');
 await pg.locator('[data-bd="mode-kink"]', { hasText: 'Дразнить долго' }).click();
 await pg.waitForTimeout(200);
 const fl = await P("({ note: d.profiles['Bucky Barnes'].modeNotes.flirt?.note, bound: d.profiles['Bucky Barnes'].kinks.find(k => k.k === 'tease').modes })");
 ok(/по-бруклински/.test(fl.note || '') && fl.bound.includes('flirt'), 'флирт: «как у него» записано, «Дразнить долго» привязан');
-await shot('21-mode-sheet');
+await shot('21-vibe-sheet');
 await tap('.bd-sheet-host [data-bd="sheet-close"] >> nth=1');
 await tap('[data-bd="mode-new"]');
 await pg.waitForSelector('.bd-sheet-host.in');
 await change('[data-bd-mode="name"]', 'Ревнует');
-await change('[data-bd-mode="cond"]', 'ревнует к чужому вниманию: напрягается, держится ближе, кладёт ладонь ей на поясницу');
 await tap('[data-bd="mode-ico"][data-v="😤"]');
 await tap('[data-bd="mode-create"]');
+ok(await pg.evaluate(() => window.__toasts.some(([, h]) => /Отметь, на что в Life он загорается/.test(h))), 'без сигнала Life свой вайб не заводится — подсказка');
+await tap('[data-bd="mode-life"][data-v="beh:jealous"]');
+await tap('[data-bd="mode-create"]');
 const jm = await P("d.modes.find(m => m.name === 'Ревнует')");
-ok(!!jm && jm.ico === '😤' && jm.auto && /У Bucky/.test(await pg.innerText('.bd-sheet')), 'свой режим «😤 Ревнует» заведён, лист — уже про Bucky');
-await shot('22-mode-new');
+ok(!!jm && jm.ico === '😤' && JSON.stringify(jm.life) === '["beh:jealous"]' && /У Bucky/.test(await pg.innerText('.bd-sheet')), 'свой вайб «😤 Ревнует» на «ревнует» из Поведения на сцену; лист — уже про Bucky');
+await change('[data-bd-mnote="note"]', 'держится ближе, ладонь ей на поясницу, на соперника — ровный холодный взгляд');
+await shot('22-vibe-new');
 await tap('.bd-sheet-host [data-bd="sheet-close"] >> nth=1');
 
-// ── пульт: режим руками 🔒, заметка модели
+// ── пульт: вайб только видно, ставит Life
 await tap('[data-bd="tab"][data-v="pult"]');
-await tap('.bd-modes [data-bd="m-set"][data-v="flirt"]');
-const st1 = await P("U.chat().mode['Bucky Barnes']");
-ok(st1?.id === 'flirt' && st1.auto === false, 'пульт: 😏 Флирт руками — держится');
-ok(/🔒/.test(await pg.innerText('.bd-modes')), 'на чипе — 🔒');
-await shot('23-pult-modes');
+ok(!(await pg.$('[data-bd="m-set"]')), 'в пульте нет своих «🤖 Авто / 🔒» — это делает Life');
+let vr = await pg.innerText('.bd-vibe');
+ok(/😏 Флирт/.test(vr) && /Life: игрив/.test(vr), `пульт: ${vr.replace(/\s+/g, ' ')}`);
 let out = await prompt();
-ok(/Bucky сейчас — флирт/.test(out.life) && /задано игроком/.test(out.life) && /Дразнить долго/.test(out.life) && /по-бруклински/.test(out.life), 'заметка: «сейчас — флирт», «как у него», фетиш к режиму');
-ok(/НИКОГДА/.test(out.end) === false, 'вне постели границы в конец не нужны');
+ok(/Будуар — Bucky сейчас: флирт\. как это у него: флирт — подкалывает её по-бруклински/.test(out.life) && /Дразнить долго/.test(out.life), 'заметка: только его — «как у него» и фетиш к вайбу');
+ok(!/контекст, а не цель|задано игроком|игривое или/.test(out.life), 'состояние модели говорит Life — Будуар его не пересказывает');
+await life('Bucky Barnes', null, { jealous: 2 });
+await P('(U.render(), true)');
+vr = await pg.innerText('.bd-vibe');
+ok(/😤 Ревнует/.test(vr) && /Life: ревнует/.test(vr), 'Пульт мастера → «Поведение на сцену: ревнует» — горит 😤 Ревнует');
+out = await prompt();
+ok(/Bucky сейчас: ревнует\. как это у него: ревнует — держится ближе/.test(out.life) && !/флирт/.test(out.life), 'заметка — «ревнует», флирта нет');
+await life('Bucky Barnes', null, {});
+await P('(U.render(), true)');
+ok(/◦ без вайба/.test(await pg.innerText('.bd-vibe')), 'Life молчит — вайба нет');
+out = await prompt();
+ok(!/сейчас:/.test(out.life), 'и в заметке — ни слова');
+await shot('23-pult-vibes');
+await life('Bucky Barnes', 'playful', {});
 
-// ── Авто: Летописец видит режимы, ставит «искру»; под постом и в «Что записал пост»
-await tap('.bd-modes [data-bd="m-set"][data-v="auto"]');
+// ── Летописец: своего вопроса больше нет; «что ушло» — в «Что записал пост»
 const ch = await pg.evaluate(() => window.__mods.find(x => x.id === 'buduar').chron(1));
-ok(/"mode"/.test(ch?.key || '') && /Режимы \(для поля bd\.mode\)/.test(ch?.input || '') && /Bucky Barnes: сейчас flirt/.test(ch?.input || '') && /Ревнует/.test(ch?.input || ''), 'Летописцу: режимы и «сейчас» — тем же запросом');
+ok(!ch || (!/"mode"/.test(ch.key || '') && !/Режимы/.test(ch.input || '')), 'Летописцу — только сторож, без вопроса про режимы');
 await prompt();
 await pg.evaluate(() => window.__emit('MESSAGE_RECEIVED', 1, 'normal'));
 const ind = await P("U.chat().ind[1]?.[0]");
-ok(!!ind && ind.picks.some(x => x.name === 'Дразнить долго') && ind.modes['Bucky Barnes'] === 'flirt', 'что ушло модели — записано к посту и свайпу');
-await pg.evaluate(() => window.__mods.find(x => x.id === 'buduar').afterPost(1, { bd: { broke: [], seen: [], voiced: [], mode: { Bucky: 'spark' } } }, SillyTavern.getContext().chat[1]));
+ok(!!ind && ind.picks.some(x => x.name === 'Дразнить долго' && x.mode === 'flirt') && JSON.stringify(ind.modes['Bucky Barnes']) === '["flirt"]', 'что ушло модели — записано к посту и свайпу');
+const wid = await P("d.profiles['Bucky Barnes'].kinks.find(k => k.k === 'whisper').id");
+await pg.evaluate((k) => window.__mods.find(x => x.id === 'buduar').afterPost(1, { bd: { broke: [], seen: [{ who: 'Bucky Barnes', k }], voiced: [], mode: { Bucky: 'spark' } } }, SillyTavern.getContext().chat[1]), wid);
 await pg.waitForTimeout(250);
-ok((await P("U.chat().mode['Bucky Barnes']"))?.id === 'spark', 'Летописец: флирт → искра');
-ok(/Bucky · Искра/.test(await pg.evaluate(() => document.querySelector('.mes[mesid="1"] .bd-ind')?.textContent || '')), 'под постом — строка смены режима');
+ok((await P("U.chat().mode")) === undefined, 'поле mode из ответа Летописца ничего не заводит');
+ok((await P("C.withStatus(d.profiles['Bucky Barnes'].kinks.find(k => k.k === 'whisper'), 'Hedy Barlow')")) === 'once', 'ступень: шёпот — впервые');
+ok(!(await pg.$('.mes .bd-ind')), 'под постом своей строки нет (у Life — свои чипы)');
 const recs = await pg.evaluate(() => window.__recs.flatMap(f => f(1)).map(r => r.t));
-ok(recs.some(t => /режим «Флирт» → «Искра»/.test(t)) && recs.some(t => /ушло модели: Bucky — Дразнить долго/.test(t)), `«Что записал пост»: ${recs.length} строк Будуара`);
-{
-    const html = await pg.$eval('.mes[mesid="1"] .mes_block', e => e.outerHTML);
-    const g = await b.newPage({ viewport: { width: 390, height: 300 }, deviceScaleFactor: 2 });
-    await g.setContent(`<html><head><link rel="stylesheet" href="http://127.0.0.1:${PORT}/buduar/style.css"><style>body{margin:0;padding:14px;background:#17121a;color:#ede4df;font:15px -apple-system,sans-serif;line-height:1.5}</style></head><body>${html}</body></html>`);
-    await g.waitForTimeout(150);
-    await g.screenshot({ path: `${SHOTS}/24-under-post.png` });
-    await g.close();
-}
+ok(recs.some(t => /ушло модели: Bucky — Дразнить долго/.test(t)) && recs.some(t => /Bucky: Флирт \(по Life\) — модель знала/.test(t)) && recs.some(t => /впервые: Шёпот/.test(t)), `«Что записал пост»: ${recs.length} строк Будуара`);
 
-// ── свайп и удаление откатывают
+// ── свайп и удаление откатывают ступени
 await pg.evaluate(() => { const m = SillyTavern.getContext().chat[1]; m.swipes = [m.mes, 'Он отводит взгляд и молчит.']; m.swipe_id = 1; m.mes = m.swipes[1]; window.__emit('MESSAGE_SWIPED', 1); });
 await pg.waitForTimeout(150);
-ok((await P("U.chat().mode['Bucky Barnes']"))?.id === 'flirt', 'свайп на другой вариант — режим как до поста');
+ok((await P("C.withStatus(d.profiles['Bucky Barnes'].kinks.find(k => k.k === 'whisper'), 'Hedy Barlow')")) === 'never', 'свайп на другой вариант — ступень как до поста');
 await pg.evaluate(() => { const m = SillyTavern.getContext().chat[1]; m.swipe_id = 0; m.mes = m.swipes[0]; window.__emit('MESSAGE_SWIPED', 1); });
 await pg.waitForTimeout(150);
-ok((await P("U.chat().mode['Bucky Barnes']"))?.id === 'spark', 'свайп обратно — режим поста вернулся');
+ok((await P("C.withStatus(d.profiles['Bucky Barnes'].kinks.find(k => k.k === 'whisper'), 'Hedy Barlow')")) === 'once', 'свайп обратно — ступень поста вернулась');
 await pg.evaluate(() => { window.__saved = SillyTavern.getContext().chat.pop(); window.__emit('MESSAGE_DELETED', 1); });
 await pg.waitForTimeout(250);
-const afterDel = await P("({ m: U.chat().mode['Bucky Barnes'], log: Object.keys(U.chat().log).length, ind: Object.keys(U.chat().ind).length })");
-ok(afterDel.m?.id === 'flirt' && afterDel.log === 0 && afterDel.ind === 0, 'удалили пост — откат и записи ушли');
+const afterDel = await P("({ s: C.withStatus(d.profiles['Bucky Barnes'].kinks.find(k => k.k === 'whisper'), 'Hedy Barlow'), log: Object.keys(U.chat().log).length, ind: Object.keys(U.chat().ind).length })");
+ok(afterDel.s === 'never' && afterDel.log === 0 && afterDel.ind === 0, 'удалили пост — откат и записи ушли');
 await pg.evaluate(() => { SillyTavern.getContext().chat.push(window.__saved); });
 
-// ── 🔕 молчит в этом чате
+// ── 🔕 в пульте
 await tap('[data-bd="tab"][data-v="pult"]');
 await tap('.bd-pult-p [data-bd="p-mute"]');
 out = await prompt();
-ok((await P("U.chat().mute")).includes('Bucky Barnes') && !/Bucky сейчас/.test(out.life), '🔕 — ему ничего, кроме границ');
+ok((await P("U.chat().mute")).includes('Bucky Barnes') && !/Bucky сейчас/.test(out.life) && /🔕 без Будуара/.test(await pg.innerText('.bd-pult')), '🔕 без Будуара — ему ничего, кроме границ');
 await tap('.bd-pult-p [data-bd="p-mute"]');
 
-// ── 🌐 Общее
-await tap('[data-bd="tab"][data-v="common"]');
-await tap('[data-bd="c-add"]');
+// ── «в постели» из Life «Внутри» → основа
+await pg.evaluate(() => globalThis.Buduar.open('passion', 'Bucky Barnes'));
+await pg.waitForTimeout(250);
+ok(await pg.evaluate(() => globalThis.Buduar.owns('bed', 'Bucky Barnes')) === true && await pg.evaluate(() => globalThis.Buduar.owns('bed', 'Natasha Romanoff')) === false, 'owns(bed): у Баки основа есть — Life «Внутри» свою строку не шлёт; у Наташи профиля нет — шлёт');
+await tap('[data-bd="move-open"]');
 await pg.waitForSelector('.bd-sheet-host.in');
-await change('[data-bd-cm="name"]', 'Деталь звука');
-await change('[data-bd-cm="text"]', 'в каждом ответе — один звук дома к месту: батарея, снег по стеклу, чайник');
-await tap('[data-bd="c-set"][data-v="2"]');
-await change('[data-bd-cm="chance"]', '100');
-await shot('25-common-sheet');
+ok(/грубо прижимает к стене/.test(await pg.innerText('.bd-sheet')), '«Перенести»: строки «в постели» из Life «Внутри»');
+await shot('24-move-life-bed');
+await tap('[data-bd="life-bed"][data-v="Bucky Barnes"]');
+const note = await P("d.profiles['Bucky Barnes'].base.note");
+ok(/грубо прижимает к стене; любит, когда она командует/.test(note), `в основу: ${note}`);
+await tap('[data-bd="life-bed"][data-v="Bucky Barnes"]');
+ok((await P("d.profiles['Bucky Barnes'].base.note")) === note, 'второй раз — без дублей');
 await tap('.bd-sheet-host [data-bd="sheet-close"] >> nth=1');
-await pg.waitForTimeout(150);
-ok((await pg.$$('.bd-c')).length === 1, 'общая заметка — в списке');
-await shot('26-common');
-out = await prompt();
-ok(/для всей сцены \(кубик\): Деталь звука/.test(out.life), 'общее уходит модели');
-await pg.click('[data-bd-con]');
-await pg.waitForTimeout(200);
-out = await prompt();
-ok(!/Деталь звука/.test(out.life) && (await P('d.common[0].on')) === false, 'выключила — не уходит');
-await tap('[data-bd="c-add"]');
-await tap('.bd-sheet-host [data-bd="sheet-close"] >> nth=1');
-ok((await P('d.common.length')) === 1, 'пустая новая заметка не остаётся');
 
 // ── 📚 Все профили: поиск, новый по имени, в этот чат
 await tap('[data-bd="tab"][data-v="lib"]');
@@ -246,11 +276,11 @@ ok(sel === 'Bucky Barnes', `файл Character Chemistry узнан по «⬆»
 await shot('30-ccm');
 await tap('[data-bd="ccm-take"][data-n="0"]');
 await tap('[data-bd="ccm-common"]');
-const cc = await P("({ k: d.profiles['Bucky Barnes'].kinks.filter(k => k.src === 'ccm').map(k => [k.name, k.modes.map(id => d.modes.find(m => m.id === id)?.name).join('+'), k.phases.join('+'), k.power, k.on]), mode: d.modes.find(m => m.name === 'Скучает'), common: d.common.map(c => c.name) })");
+const cc = await P("({ k: d.profiles['Bucky Barnes'].kinks.filter(k => k.src === 'ccm').map(k => [k.name, k.modes.map(id => d.modes.find(m => m.id === id)?.name).join('+'), k.phases.join('+'), k.power, k.on]), mode: d.modes.find(m => m.name === 'Скучает'), common: d.common.length, rules: window.__rules.map(r => [r.name, r.always, r.chance, r.src]) })");
 ok(cc.k.length === 5, `перенесено фетишей: ${cc.k.map(x => x[0]).join(', ')}`);
 ok(cc.k.some(x => x[0] === 'Бруклинский флирт' && x[1] === 'Флирт' && x[3] === 4) && cc.k.some(x => x[0] === 'Тише' && x[4] === false) && cc.k.some(x => x[0] === 'Вода и плед' && x[2] === 'after'), 'Flirt → флирт (8→4), выключенный — на паузе, Aftercare → после');
-ok(cc.mode?.ico === '🌙' && cc.k.some(x => x[0] === 'Письма' && x[1] === 'Скучает'), 'свой режим «🌙 Скучает» заведён, промпт к нему привязан');
-ok(cc.common.includes('Деталь запаха'), 'общие промпты → 🌐 Общее');
+ok(cc.mode?.ico === '🌙' && cc.mode.id === 'mold00001' && cc.k.some(x => x[0] === 'Письма' && x[1] === 'Скучает'), 'свой режим «Скучает» — тот же вайб (по имени), промпт к нему привязан');
+ok(cc.common === 0 && cc.rules.some(r => r[0] === 'Деталь запаха' && r[1] === true && r[2] === 60 && r[3] === 'ccm'), 'общие промпты → Life → Правила сцены («всегда», шанс 60)');
 
 // ── поиск по фетишам, пауза
 await pg.evaluate(() => globalThis.Buduar.open('passion', 'Bucky Barnes'));
@@ -276,29 +306,16 @@ await pg.waitForTimeout(200);
 ok(/❓/.test(await pg.innerText('.bd-sheet-h')), '❓ открывает подсказку');
 await tap('.bd-sheet-host [data-bd="sheet-close"] >> nth=1');
 
-// ── ⚙ и плавающая 🌹
+// ── ⚙: новых выключателей 0.2 нет, плавающей 🌹 нет
 await tap('[data-bd="tab"][data-v="cfg"]');
 const cfgText = await pg.innerText('.bd-body');
-ok(['Режимы включены', 'Меняет Летописец', 'Общие заметки', 'Смена режима', 'Что выпало на кубике', 'Кнопка на экране', 'честно поровну'].every(t => cfgText.includes(t)), 'в ⚙ — все новые выключатели');
+ok(['Вайбы включены', 'честно поровну', 'Правила сцены'].every(t => cfgText.includes(t)) && !['Меняет Летописец', 'Общие заметки уходят', 'Смена режима', 'Что выпало на кубике', 'Кнопка на экране'].some(t => cfgText.includes(t)), 'в ⚙: вайбы и куда ушло общее; выключателей 0.2 (Летописец, общее, строка под постом, 🌹) нет');
+ok(!('fab' in (await pg.evaluate(() => SillyTavern.getContext().extensionSettings.buduar))), 'настройки 0.2 убраны');
 await shot('33-cfg');
-await pg.click('[data-bd-cfg="fab"]');
-await pg.waitForTimeout(150);
 await tap('[data-bd="close"]');
 await pg.waitForTimeout(300);
-ok(!!(await pg.$('#bd-fab')), 'плавающая 🌹 на экране');
-const bb = await pg.$eval('#bd-fab', e => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-await pg.mouse.move(bb.x, bb.y);
-await pg.mouse.down();
-await pg.mouse.move(bb.x - 120, bb.y - 200, { steps: 8 });
-await pg.mouse.up();
-await pg.waitForTimeout(200);
-const pos = await pg.evaluate(() => SillyTavern.getContext().extensionSettings.buduar.fabPos);
-ok(pos?.mobile && pos.mobile.x < 1 && pos.mobile.y < 0.62, `перетащила — место запомнено: ${JSON.stringify(pos.mobile)}`);
-await shot('34-fab');
-await pg.waitForTimeout(500);   // сразу после перетаскивания тап глушится (чтобы бросок не открывал панель)
-await pg.click('#bd-fab');
-await pg.waitForTimeout(700);
-ok(await pg.evaluate(() => document.getElementById('bd-dialog')?.open === true && /Пульт/.test(document.querySelector('.bd-tab.on')?.textContent || '')), 'тап по 🌹 — Будуар на пульте');
+ok(!(await pg.$('#bd-fab')), 'плавающей 🌹 нет — у Life своя кнопка и плитка');
+ok(await pg.evaluate(() => typeof globalThis.Buduar.setMode === 'undefined' && typeof globalThis.Buduar.vibesOf === 'function'), 'наружу: vibesOf вместо setMode');
 
 ok(!errors.length, `консоль чистая${errors.length ? `: ${errors.slice(0, 4).join(' | ')}` : ''}`);
 await b.close();

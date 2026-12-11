@@ -78,24 +78,35 @@ globalThis.SillyTavern = { getContext: () => ctx };
 // ── эпохи ядра
 globalThis.SacredTimeline = { context: () => ({ era: { id: '2024' } }), chronograph: async () => ({ eras: [{ id: '1943', label: 'Сороковые', from: '1943', to: '1945' }, { id: '2014', label: 'Гидра', from: '2013', to: '2016' }, { id: '2024', label: 'Свадьба', from: '2024' }] }) };
 // ── Life (мост, подменён)
-const lifeSettings = { enabled: true, fmBackup: { data: { profiles: { 'char:bucky.png': { active: ['praise', 'bondage'], intensity: 'medium', chance: 60, custom: [] } } } } };
+const lifeSettings = { enabled: true, sim: { prof: { 'Bucky Barnes': { bed: ['грубо прижимает к стене', 'любит, когда она командует'], turnons: ['укус в шею'] } } }, fmBackup: { data: { profiles: { 'char:bucky.png': { active: ['praise', 'bondage'], intensity: 'medium', chance: 60, custom: [] } } } } };
 const lifeMeta = { lust: { traits: { 'Bucky Barnes': [{ kind: 'kink', t: 'когда она командует', mes: -1 }, { kind: 'nogo', t: 'фиксация рук', mes: -1 }] } }, heat: { cur: { phase: 'act' } }, pair: { hc: [{ id: 'h1', who: ['Bucky Barnes'], t: 'Баки всегда садится лицом к двери', src: 'dom' }] } };
 window.__mood = { intimOn: true, intimLevel: 2, tone: 'rough', toneManual: '', bondOn: false };
 const trackers = [];
 const mods = [];
 const POL = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#7a5a4a"/><circle cx="150" cy="120" r="60" fill="#d8b49a"/><rect x="60" y="190" width="180" height="80" rx="30" fill="#3c2a30"/></svg>');
+// 1.3.2 — справочники Life настоящие: состояния «Внутри» и «Поведение на сцену»
+let LIFE_ST = [];
+let LIFE_BEH = [];
+try { LIFE_ST = (await import('/life/inner.js')).STATES; } catch (e) { console.warn('стенд: inner.js', e); }
+try { LIFE_BEH = (await import('/life/pult-shop.js')).BEH; } catch (e) { console.warn('стенд: pult-shop.js', e); }
+window.__lifeState = {};   // имя → { id }
+window.__lifeBeh = {};     // имя → { id: уровень }
+window.__rules = [];       // что Будуар отдал в Правила сцены
 const api = {
-  version: '1.2.0', hasChat: () => true, canonName: (n) => ({ bucky: 'Bucky Barnes', hedy: 'Hedy Barlow', 'баки': 'Bucky Barnes' }[norm(n)] || String(n || '').trim()),
+  version: '1.3.2', hasChat: () => true, canonName: (n) => ({ bucky: 'Bucky Barnes', hedy: 'Hedy Barlow', 'баки': 'Bucky Barnes' }[norm(n)] || String(n || '').trim()),
   sameName: (a, b) => !!a && !!b && (norm(a) === norm(b) || norm(a).split(' ')[0] === norm(b).split(' ')[0]),
   groupMembers: () => ['Bucky Barnes', 'Natasha Romanoff'], avatarUrl: () => '', worldState: () => ({ scene: { location: 'Манхэттен · Квартира · Спальня', characters_present: ['Hedy Barlow', 'Bucky Barnes'] }, timestamp: { story_date: '2024-12-20' } }),
   chatMeta: () => lifeMeta, settings: () => lifeSettings, toast: (k, h) => window.__toasts.push([k, h]), updatePrompt() {}, renderSoon() {},
-  senses: { mood: () => window.__mood, hurt: () => ({ lvl: 0 }), stones: () => null, sleep: () => null, rel: () => ({ trust: 85 }), trigs: (w) => (/bucky/i.test(w) ? [{ t: 'Фиксация рук' }, { t: 'Холод и крио' }] : []), preg: (w) => (/hedy/i.test(w) ? { ow: 16 } : null), arm: () => ({ st: 'on' }) },
+  senses: { mood: () => window.__mood, hurt: () => ({ lvl: 0 }), stones: () => null, sleep: () => null, rel: () => ({ trust: 85 }), trigs: (w) => (/bucky/i.test(w) ? [{ t: 'Фиксация рук' }, { t: 'Холод и крио' }] : []), preg: (w) => (/hedy/i.test(w) ? { ow: 16 } : null), arm: () => ({ st: 'on' }),
+    state: (w) => window.__lifeState[w] || null, beh: (w) => window.__lifeBeh[w] || {},
+    stateList: () => LIFE_ST.map(s => ({ id: s[0], m: s[1], f: s[2], d: s[4] })), behList: () => LIFE_BEH.map(b => ({ id: b[0], label: b[1], d: b[2], g: b[3] })) },
+  rules: { add: (r) => { if (window.__rules.some(x => x.hint === r.hint)) return ''; window.__rules.push(r); return `r${window.__rules.length}`; }, on: () => true },
   lore: { card: (w) => `${w}: карточка.`, core: () => 'ядро', about: async () => 'лор', key: (w) => String(w), coreAdd: () => true },
   askModel: async (messages) => route(messages), askJson: async (m) => JSON.parse(route(m)), askDeepJson: async (m) => JSON.parse(route(m)),
   refData: async (p) => p, fileToJpeg: (f) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); }), uploadImage: async (d) => d,
   drawPicture: async () => POL, shelf: { tracker: (t) => trackers.push(t), recs: (f) => window.__recs.push(f) }, fix: { quote: async (i, q, task) => { window.__fixed = { i, q, task }; } },
 };
-globalThis.LifeBridge = { version: '1.2.0', joins: [], api, register(m) { if (mods.some(x => x.id === m.id)) return false; mods.push(m); m.init?.(this.api); return true; }, modules: () => mods.map(m => m.id) };
+globalThis.LifeBridge = { version: '1.3.2', joins: [], api, register(m) { if (mods.some(x => x.id === m.id)) return false; mods.push(m); m.init?.(this.api); return true; }, modules: () => mods.map(m => m.id) };
 window.__mods = mods;
 window.__trackers = trackers;
 await import('/buduar/index.js');

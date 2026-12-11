@@ -3,9 +3,9 @@
 // заметка модели, сторож границ, колпак на тон Life, химия пары, ступени, желания, фантазии, машина, перенос.
 
 import { str, txt, arr, num, clamp, uid, norm, similar, short } from './kit.js';
-import { KINKS, LIMITS, STYLES, PHASES, TONES, ROUGH_TONES, POWER_WORDS, FM_MAP, LANGS, WHERE, MODES0, TAG_COLORS, CCM_ICO, catKink, limitById, styleById, presetById } from './catalog.js';
+import { KINKS, LIMITS, STYLES, PHASES, TONES, ROUGH_TONES, POWER_WORDS, FM_MAP, LANGS, WHERE, MODES0, LIFE_WORDS, TAG_COLORS, CCM_ICO, catKink, limitById, styleById, presetById } from './catalog.js';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 
 // ───────────── настройки ─────────────
 
@@ -27,25 +27,20 @@ export const DEF = {
     trig: true,           // триггеры → границы
     focusMax: 2,          // сколько фетишей на человека в одном ответе (у профиля может быть свой лимит)
     pickBy: 'power',      // кого берёт кубик, если выпало больше лимита: 'power' — сильные первыми, 'fair' — честно поровну
-    modesOn: true,        // режимы людей вне постели (флирт, искра, свои) — 0.2
-    modesAuto: true,      // режимы меняет Летописец (тем же запросом, что сторож); выкл — только руками в пульте
-    commonOn: true,       // 🌐 общие заметки сцены
-    commonMax: 2,         // сколько общих за ответ
-    indMode: true,        // под постом: смена режима
-    indRolls: false,      // под постом: что выпало на кубике
-    fab: false,           // плавающая кнопка 🌹 (по умолчанию выключена: всё и так в Пульте Life)
-    fabPos: {},           // { mobile: { x, y }, desktop: { x, y } } — доли экрана
+    modesOn: true,        // вайбы вне постели (флирт, искра, свои) — горят по Life: «Внутри» и «Поведение на сцену»
     file: 'buduar.json',
 };
+/** 0.3 убрал: свои режимы с Летописцем (modesAuto), 🌐 Общее (commonOn/commonMax — теперь Правила сцены Life), строку под постом (indMode/indRolls), плавающую 🌹 (fab/fabPos). */
+const GONE = ['modesAuto', 'commonOn', 'commonMax', 'indMode', 'indRolls', 'fab', 'fabPos'];
 export function cfgFix(s) {
     for (const [k, v] of Object.entries(DEF)) if (s[k] === undefined) s[k] = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
-    if (!s.fabPos || typeof s.fabPos !== 'object') s.fabPos = {};
+    for (const k of GONE) delete s[k];
     return s;
 }
 
 // ───────────── данные ─────────────
 
-export const emptyData = () => ({ v: 2, profiles: {}, fantasies: [], modes: MODES0.map(m => ({ ...m, factory: true })), common: [], tags: [], at: 0 });
+export const emptyData = () => ({ v: 3, profiles: {}, fantasies: [], modes: MODES0.map(m => ({ ...m, life: [...m.life], factory: true })), common: [], tags: [], at: 0 });
 
 export function fixData(d) {
     const out = d && typeof d === 'object' ? d : emptyData();
@@ -63,29 +58,52 @@ export function fixData(d) {
         for (const id of Object.keys(q.modeNotes)) if (!modeIds.has(id)) delete q.modeNotes[id];
         out.profiles[k] = q;
     }
+    // 0.3: «🌐 Общее» переезжает в Life → Правила сцены (index.js, когда Life отдаёт rules.add); до переезда лежит как было
     for (const c of out.common) { c.modes = c.modes.filter(id => modeIds.has(id)); c.tags = c.tags.filter(id => tagIds.has(id)); }
-    out.v = 2;
+    out.v = 3;
     return out;
 }
 
-// ───────────── режимы, общие заметки, теги (0.2) ─────────────
+// ───────────── вайбы, теги (0.2 — «режимы»; 0.3 — горят по Life) ─────────────
 
 export const isModeId = (id) => MODES0.some(m => m.id === id) || /^m[a-z0-9]{3,24}$/.test(String(id || ''));
+const LIFE_RE = /^(st|beh):[a-z]{2,16}$/;
+/** Сигналы Life по словам (свой режим Character Chemistry, вайб 0.2 со своим условием). */
+export function guessLife(text) {
+    const out = [];
+    for (const [re, ids] of LIFE_WORDS) if (re.test(String(text || ''))) for (const id of ids) if (!out.includes(id)) out.push(id);
+    return out.slice(0, 4);
+}
 export function fixMode(m0) {
     const m = m0 && typeof m0 === 'object' ? m0 : null;
     if (!m || !isModeId(m.id)) return null;
     const f = MODES0.find(x => x.id === m.id);
-    return { id: m.id, name: str(m.name, 40) || f?.name || 'Режим', ico: str(m.ico, 4) || f?.ico || '✦', cond: txt(m.cond) || f?.cond || '', auto: m.auto !== false, factory: !!f };
+    // 0.2 → 0.3: своего условия и «включает Летописец» больше нет — вайб горит по Life; у старого своего — угадать по словам
+    const life = Array.isArray(m.life) ? arr(m.life).map(v => str(v)).filter(v => LIFE_RE.test(v)) : f ? [...f.life] : guessLife(`${m.name || ''} ${m.cond || ''}`);
+    return { id: m.id, name: str(m.name, 40) || f?.name || 'Вайб', ico: str(m.ico, 4) || f?.ico || '✦', life: [...new Set(life)].slice(0, 12), factory: !!f };
 }
-/** Свои режимы + заводские (их нельзя удалить, только поправить или вернуть как было). */
+/** Свои вайбы + заводские (их нельзя удалить, только поправить или вернуть как было). */
 export function fixModes(list) {
     const out = [];
     for (const m of arr(Array.isArray(list) ? list : MODES0)) { const x = fixMode(m); if (x && !out.some(y => y.id === x.id)) out.push(x); }
-    for (const f of MODES0) if (!out.some(y => y.id === f.id)) out.unshift({ ...f, factory: true });
+    for (const f of [...MODES0].reverse()) if (!out.some(y => y.id === f.id)) out.unshift({ ...f, life: [...f.life], factory: true });
     return out;
 }
 export const modeById = (data, id) => arr(data?.modes).find(m => m.id === id) || null;
 export const newModeId = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+
+/**
+ * Что Life знает о нём сейчас → сигналы: состояние из «Внутри» (st:…) и «Поведение на сцену» (beh:…, уровень > 0).
+ * st — { id } | null, beh — { id: уровень }.
+ */
+export function lifeSignals(st, beh) {
+    const out = [];
+    if (st?.id) out.push(`st:${st.id}`);
+    for (const [id, l] of Object.entries(beh && typeof beh === 'object' ? beh : {})) if (Number(l) > 0) out.push(`beh:${id}`);
+    return out;
+}
+/** Какие вайбы горят у человека: те, к чьим сигналам Life сейчас подходит хоть один. → [id] */
+export const vibesOf = (defs, sig) => arr(defs).filter(m => arr(m.life).some(x => arr(sig).includes(x))).map(m => m.id);
 
 export function fixCommon(x0) {
     const x = typeof x0 === 'string' ? { text: x0 } : x0;
@@ -121,11 +139,11 @@ export function dropTag(data, id) {
     for (const p of Object.values(data.profiles)) { p.tags = p.tags.filter(x => x !== id); for (const k of p.kinks) k.tags = k.tags.filter(x => x !== id); }
     for (const c of data.common) c.tags = c.tags.filter(x => x !== id);
 }
-/** Режим убран (свой) — уходит из фетишей, общих, заметок профилей; заводской — только возвращается как было. */
+/** Вайб убран (свой) — уходит из фетишей, общих, заметок профилей; заводской — только возвращается как было. */
 export function dropMode(data, id) {
     const m = modeById(data, id);
     if (!m) return false;
-    if (m.factory) { Object.assign(m, MODES0.find(x => x.id === id)); return true; }
+    if (m.factory) { const f = MODES0.find(x => x.id === id); Object.assign(m, { ...f, life: [...f.life] }); return true; }
     data.modes = data.modes.filter(x => x.id !== id);
     for (const p of Object.values(data.profiles)) { for (const k of p.kinks) k.modes = k.modes.filter(x => x !== id); delete p.modeNotes[id]; }
     for (const c of data.common) c.modes = c.modes.filter(x => x !== id);
@@ -363,8 +381,8 @@ export function eligible(p, k, cx) {
     const focus = arr(sc.focus).includes(k.id);
     const first = sc.first?.kid === k.id;
     const phs = kinkPhases(k);
-    // 0.2: phase 'mode' — человек вне постели в своём режиме (флирт, искра…): годится только то, что к этому режиму привязано
-    if (cx.phase === 'mode') { if (!arr(k.modes).includes(cx.mode)) return { ok: false, why: 'не этот режим' }; }
+    // phase 'mode' — человек вне постели, и у него горит вайб (по Life): годится только привязанное к этим вайбам
+    if (cx.phase === 'mode') { if (!arr(k.modes).some(m => arr(cx.modes).includes(m))) return { ok: false, why: 'не этот вайб' }; }
     else if (cx.phase === 'out') { if (!k.outside && !phs.includes('out')) return { ok: false, why: 'не вне постели' }; }
     else if (!focus && !first && !phs.includes(cx.phase)) return { ok: false, why: 'не та фаза' };
     if (cx.phase !== 'mode' && !focus && !first && cx.tone && k.tones.length && !k.tones.includes(cx.tone)) return { ok: false, why: 'не тот оттенок' };
@@ -471,11 +489,11 @@ function langTop(p) {
 }
 
 /**
- * Заметка модели. I: { people: [{ key, name, user, p, partner: { name, p } | null, mute, mode: { id, auto } }], mood, heat, scene,
- * body: { имя: [строки] }, facts: { имя: { pregWeek, hurt, stones, sleep } }, trig: { имя: [строки] }, trust(a, b),
- * where ('home'|'public'|'apart'), rng, settings, fantasies, modes (определения режимов), common (общие заметки), userName, charName }.
- * Возвращает { life, end, rolls, phase, modes, common }: life — в заметку Life, end — границы в самый конец промпта,
- * modes — какой режим у кого сейчас ушёл модели, common — какие общие выпали.
+ * Заметка модели. I: { people: [{ key, name, user, p, partner: { name, p } | null, mute, vibes: [id вайбов, что горят по Life] }],
+ * mood, heat, scene, body: { имя: [строки] }, facts: { имя: { pregWeek, hurt, stones, sleep } }, trig: { имя: [строки] }, trust(a, b),
+ * where ('home'|'public'|'apart'), rng, settings, fantasies, modes (определения вайбов), userName }.
+ * Возвращает { life, end, rolls, phase, modes }: life — в заметку Life, end — границы в самый конец промпта,
+ * modes — у кого какие вайбы горели (что модель знала от Будуара).
  */
 export function buildPrompt(I) {
     const s = { ...DEF, ...(I.settings || {}) };
@@ -531,21 +549,20 @@ export function buildPrompt(I) {
             const lim = limitsOf(p, I.trig?.[P.name], s);
             if (lim.length) end.push(`${nm} (ни он сам, ни с ним) — НИКОГДА: ${lim.join('; ')}`);
         } else if (!P.mute) {
-            // 0.2 — режим человека вне постели (флирт, искра, свои): то, что к нему привязано, кубиком; заметка «как у него»
-            const md = s.modesOn !== false && P.mode?.id && P.mode.id !== 'none' ? defs.find(m => m.id === P.mode.id) : null;
+            // вайбы человека вне постели (флирт, искра, свои) — горят по Life: состояние «Внутри» и «Поведение на сцену».
+            // Само состояние модели уже сказал Life — тут только его: «как это у него» и привязанные фетиши кубиком
+            const mds = s.modesOn !== false ? arr(P.vibes).map(id => defs.find(m => m.id === id)).filter(Boolean) : [];
             let modeSaid = false;
-            if (md) {
-                active[p.key] = md.id;
-                const r = rollFor(p, { ...cx, phase: 'mode', mode: md.id }, rng, s);
+            if (mds.length) {
+                const ids = mds.map(m => m.id);
+                const r = rollFor(p, { ...cx, phase: 'mode', modes: ids }, rng, s);
                 rolls[p.key] = r;
-                const note = p.modeNotes?.[md.id] || {};
-                const cond = note.cond || md.cond;
-                const bits = [`${nm} сейчас — ${md.name.toLowerCase()}${cond ? ` (${cond})` : ''}`];
-                bits.push(P.mode.auto === false ? 'так задано игроком — держи это в нём, пока режим не сменят' : 'так было к концу прошлого поста: это контекст, а не цель — сцена может уйти в другое');
-                if (note.note) bits.push(`как это у него: ${note.note}`);
+                const notes = mds.map(m => p.modeNotes?.[m.id]?.note ? `${m.name.toLowerCase()} — ${p.modeNotes[m.id].note}` : '').filter(Boolean);
+                const bits = [];
+                if (notes.length) bits.push(`как это у него: ${notes.join('; ')}`);
                 if (r.pick.length) bits.push(`к месту (кубик): ${r.pick.map(x => kinkLine(x, P, pr, sc)).join(' | ')}`);
-                say(`[Будуар — ${bits.join('. ')}. Поведением, взглядом, словом; режим вслух не называть и не переносить на других.]`);
-                modeSaid = true;
+                if (bits.length) { say(`[Будуар — ${nm} сейчас: ${mds.map(m => m.name.toLowerCase()).join(', ')}. ${bits.join('. ')}. Поведением, взглядом, словом — не называя и не перенося на других.]`); active[p.key] = ids; }
+                modeSaid = bits.length > 0;   // ничего своего к вайбу — намёк вне постели идёт как обычно
             }
             if (bond) {
                 const bits = [];
@@ -585,30 +602,25 @@ export function buildPrompt(I) {
         const f = arr(I.fantasies).find(x => x.id === id);
         if (f) life.push(`[Будуар — её фантазия, сейчас к месту: ${f.t}. Предложи это как возможность внутри сцены — не навязывай и не объявляй; решает она.]`);
     }
-    // 0.2 — 🌐 общие заметки сцены: не чьи-то, а всей сцены; у каждой свой кубик, за ответ — не больше commonMax
-    const common = s.commonOn !== false ? rollCommon(I.common, { phase: ph, modes: Object.values(active) }, rng, s) : [];
-    if (common.length) {
-        const cn = short(I.charName || '') || 'персонаж';
-        life.push(`[Будуар — для всей сцены (кубик): ${common.map(x => `${x.c.name} (${POWER_WORDS[x.c.power]}): ${x.c.text}`).join(' | ')}. К месту, не называя.]`.replace(/\{\{char\}\}/gi, cn));
-    }
     const endText = end.length ? `[Границы (Будуар) — нарушать нельзя, даже если сцена тянет: ${end.join(' | ')}. Не «проверять» и не обходить намёком; если сцена идёт туда — персонаж выбирает другое, без объяснений вслух.]` : '';
     const un = short(I.userName || '') || 'она';
     const mac = (t) => t.replace(/\{\{user\}\}/gi, un);
-    return { life: mac(life.join('\n')), end: mac(endText), rolls, phase: ph, modes: active, common };
+    return { life: mac(life.join('\n')), end: mac(endText), rolls, phase: ph, modes: active };
 }
 
-/** Общие заметки: годятся по фазе (или по режиму кого-то в сцене), у каждой свой кубик; выпавшие — честно до лимита. */
-export function rollCommon(list, { phase = 'out', modes = [] } = {}, rng = Math.random, s = DEF) {
-    const out = [];
-    for (const c of arr(list)) {
-        if (!c?.on || !c.text) continue;
-        const any = !c.phases.length && !c.modes.length;
-        if (!any && !c.phases.includes(phase) && !c.modes.some(m => arr(modes).includes(m))) continue;
-        const roll = Math.floor(rng() * 100) + 1;
-        if (roll <= c.chance) out.push({ c, roll });
-    }
-    for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
-    return out.slice(0, clamp(Math.round(num(s.commonMax, 2)), 0, 9));
+/**
+ * 0.3 — «🌐 Общее» → правило Life «Правила сцены» (там теперь есть 🎲 шанс и «всегда — без сверки»).
+ * Фазы и вайбы → «когда» словами (Летописец сверит с её постом); пусто — «всегда». Сила 1–5 → приоритет 1–3.
+ */
+const PH_WORDS = { out: 'вне постели', fore: 'прелюдия', act: 'секс', peak: 'пик, оргазм', after: 'сразу после секса' };
+export function commonRule(c, defs = []) {
+    const x = fixCommon(c);
+    if (!x?.text) return null;
+    const when = [
+        x.phases.length ? `в сцене близости: ${x.phases.map(v => PH_WORDS[v] || v).join(' или ')}` : '',
+        x.modes.length ? `кто-то в сцене — ${x.modes.map(id => arr(defs).find(m => m.id === id)?.name?.toLowerCase() || id).join(' или ')}` : '',
+    ].filter(Boolean).join('; или ');
+    return { name: x.name, hint: x.text, when, always: !when, chance: x.chance, prio: x.power <= 2 ? 1 : x.power >= 4 ? 3 : 2, off: !x.on, src: 'buduar' };
 }
 
 // ───────────── колпак на оттенок Life ─────────────
@@ -634,43 +646,6 @@ export function capTone(tone, { manual = false, people = [], scene = {}, setting
 
 export const GUARD_RULE = `
 bd — Будуар (18+), сверка поста: {"broke":[{"who":"чья граница нарушена — имя из списка","lim":"id границы из списка","q":"дословная цитата из поста с этим местом, 3–25 слов"}],"seen":[{"who":"имя","k":"id фетиша из списка"}],"voiced":["id тайного желания, если в посте оно высказано вслух или раскрыто"]}. broke — только явное нарушение «НИКОГДА» из списка ниже (рука на горле, пощёчина, кровь…), не похожее и не намёк; seen — фетиши из списка, которые в посте реально были; нечего — пустые списки.`;
-
-/** 0.2 — режимы: Летописец тем же запросом отмечает, у кого режим сменился к концу поста. */
-export const MODE_RULE = ` mode — режимы людей из списка «Режимы» к КОНЦУ этого поста: {"Имя":"id"} — только у кого режим сменился относительно «сейчас»; id — из списка режимов или "none" (ничего из этого, или его в сцене нет). Прошлый режим — контекст, а не цель: не выдумывай притяжения, которого в посте нет; секс и то, что сразу после, — не режим (их и так видно). Нечего — {}.`;
-
-/** Режимы для Летописца: определения (только те, что можно включать само) и люди с «сейчас». Пусто — нечего спрашивать. */
-export function modesInput(people, defs) {
-    const ms = arr(defs).filter(m => m.auto);
-    const ppl = arr(people).filter(P => P.p && !P.mute && !P.user && P.mode && P.mode.auto !== false);   // за неё режим не ведётся
-    if (!ms.length || !ppl.length) return '';
-    const rows = ppl.map(P => {
-        const own = Object.entries(P.p.modeNotes || {}).filter(([id, v]) => v.cond && ms.some(m => m.id === id)).map(([id, v]) => `${id} у него — ${v.cond}`);
-        return `${P.name}: сейчас ${P.mode?.id || 'none'}${own.length ? `; ${own.join('; ')}` : ''}`;
-    });
-    return ['Режимы (для поля bd.mode):', ...ms.map(m => `${m.id} — ${m.name}: ${m.cond}`), 'none — ничего из этого', 'Люди:', ...rows].join('\n');
-}
-
-/** Разбор bd.mode → [{ who, key, from, to }] — только живые смены у тех, кому режим меняет Летописец. */
-export function modeChanges(bd, people, defs) {
-    const md = bd?.mode && typeof bd.mode === 'object' && !Array.isArray(bd.mode) ? bd.mode : {};
-    const byName = (n) => arr(people).find(P => norm(P.name) === norm(n) || short(P.name).toLowerCase() === String(n || '').toLowerCase()) || null;
-    const out = [];
-    for (const [who, v] of Object.entries(md).slice(0, 8)) {
-        const P = byName(who);
-        const id = str(v);
-        if (!P?.p || P.mute || P.user || !P.mode || P.mode.auto === false) continue;
-        if (id !== 'none' && !arr(defs).some(m => m.id === id && m.auto)) continue;
-        const from = P.mode?.id || 'none';
-        if (from !== id && !out.some(x => x.key === P.p.key)) out.push({ who: P.name, key: P.p.key, from, to: id });
-    }
-    return out;
-}
-
-/** Режим человека в этом чате: { id, auto }. Нет записи — «ничего», меняет Летописец. */
-export const modeState = (st, key) => {
-    const m = st?.mode?.[key];
-    return m && typeof m === 'object' ? { id: str(m.id) || 'none', auto: m.auto !== false } : { id: 'none', auto: true };
-};
 
 export function guardInput(people) {
     const lim = [];
@@ -718,7 +693,7 @@ export function regexHits(text, people) {
 }
 
 /** Ответ Летописца + регекс → что записать. j — весь JSON Летописца. */
-export function guardApply({ post, j, people, settings = DEF, modes = [] }) {
+export function guardApply({ post, j, people, settings = DEF }) {
     const bd = j?.bd && typeof j.bd === 'object' ? j.bd : {};
     const low = plainLow(post);
     const byName = (n) => arr(people).find(P => norm(P.name) === norm(n) || short(P.name).toLowerCase() === String(n || '').toLowerCase()) || null;
@@ -744,8 +719,7 @@ export function guardApply({ post, j, people, settings = DEF, modes = [] }) {
     for (const id of arr(bd.voiced).slice(0, 4)) {
         for (const P of arr(people)) { const w = P.p?.wishes?.find(y => y.id === id); if (w) voiced.push({ who: P.name, key: P.p.key, wid: w.id }); }
     }
-    const mode = settings.modesOn !== false && settings.modesAuto !== false ? modeChanges(bd, people, modes) : [];
-    return { broke, seen, voiced, mode };
+    return { broke, seen, voiced };
 }
 
 /** Ступени пары: увиденный фетиш двигает статус с партнёром. → [{ who, kink, from, to }] перемены. */
@@ -781,25 +755,10 @@ export function applyVoiced(data, voiced, mes = null, journal = null) {
     return out;
 }
 
-/** Смены режимов из поста → в состояние чата (st.mode), с журналом. Ручной режим Летописец не трогает. */
-export function applyModes(st, changes, mes = null, journal = null) {
-    if (!st.mode || typeof st.mode !== 'object') st.mode = {};
-    const out = [];
-    for (const c of arr(changes)) {
-        const cur = modeState(st, c.key);
-        if (!cur.auto || cur.id === c.to) continue;
-        const prev = st.mode[c.key] ? { ...st.mode[c.key] } : null;
-        st.mode[c.key] = { id: c.to, auto: true, mes };
-        journal?.push({ t: 'mode', who: c.who, key: c.key, from: cur.id, to: c.to, prev, next: { ...st.mode[c.key] } });
-        out.push(c);
-    }
-    return out;
-}
-
 /**
- * Журнал поста: что пост поменял (ступени, высказанные желания, режимы) — чтобы свайп и удаление откатывали,
- * как в Character Chemistry (там — режимы в метаданных свайпа). undo — назад к тому, что было до поста; redo — снова.
- * Откат бережный: если после поста это уже поменяли (руками или другим постом) — не трогаю.
+ * Журнал поста: что пост поменял (ступени, высказанные желания) — чтобы свайп и удаление откатывали, как в Character
+ * Chemistry. undo — назад к тому, что было до поста; redo — снова. Откат бережный: если после поста это уже поменяли
+ * (руками или другим постом) — не трогаю. Записи 0.2 о смене «режима» (t: 'mode') — без дела: вайбы ведёт Life.
  */
 export function undoJournal(data, st, list) {
     for (const e of arr(list).slice().reverse()) {
@@ -811,10 +770,6 @@ export function undoJournal(data, st, list) {
         } else if (e.t === 'voiced') {
             const w = data.profiles[e.key]?.wishes.find(y => y.id === e.wid);
             if (w && w.voiced && w.mes === e.next.mes) { w.voiced = e.prev.voiced; w.mes = e.prev.mes; }
-        } else if (e.t === 'mode') {
-            const cur = st?.mode?.[e.key];
-            if (!cur || cur.id !== e.next.id || cur.auto === false) continue;
-            if (e.prev) st.mode[e.key] = { ...e.prev }; else delete st.mode[e.key];
         }
     }
 }
@@ -828,11 +783,6 @@ export function redoJournal(data, st, list) {
         } else if (e.t === 'voiced') {
             const w = data.profiles[e.key]?.wishes.find(y => y.id === e.wid);
             if (w) { w.voiced = true; w.mes = e.next.mes; }
-        } else if (e.t === 'mode') {
-            if (!st.mode || typeof st.mode !== 'object') st.mode = {};
-            const cur = st.mode[e.key];
-            if (cur && cur.auto === false) continue;   // её ручной выбор главнее
-            st.mode[e.key] = { ...e.next };
         }
     }
 }
@@ -1249,14 +1199,14 @@ export function ccmParse(j) {
     return { chars, common, defs, tags, commonOn: env.constructor?.enabled === true, commonMax: env.constructor?.maxInjectsPerTurn ?? null };
 }
 
-/** Свой режим Character Chemistry → наш (по имени — свой, нет — заводится). → id или null. */
+/** Свой режим Character Chemistry → наш вайб (по имени — свой, нет — заводится; на состояния Life — по словам). → id или null. */
 function ccmMode(data, mid, def) {
     if (CCM_WHEN[mid] || mid === 'off') return null;
-    const name = str(def?.name, 40) || 'Режим';
+    const name = str(def?.name, 40) || 'Вайб';
     const have = data.modes.find(x => norm(x.name) === norm(name));
     if (have) return have.id;
     const id = newModeId();
-    data.modes.push({ id, name, ico: CCM_ICO[def?.icon] || '✦', cond: txt(def?.condition), auto: def?.auto !== false, factory: false });
+    data.modes.push({ id, name, ico: CCM_ICO[def?.icon] || '✦', life: guessLife(`${name} ${txt(def?.condition)}`), factory: false });
     return id;
 }
 
@@ -1280,16 +1230,16 @@ export function ccmTake(data, P, ci, key, name) {
     for (const t of ch.tags) { const x = addTag(data, t.name, String(t.color || '')); if (x && !p.tags.includes(x.id)) p.tags.push(x.id); }
     return n;
 }
-/** Общие промпты Character Chemistry → 🌐 общие. → сколько нового. */
-export function ccmTakeCommon(data, P) {
-    let n = 0;
+/** Общие промпты Character Chemistry → правила Life «Правила сцены» («всегда — без сверки», шанс как был). → [правило] */
+export function ccmCommonRules(P) {
+    const out = [];
     for (const pr of arr(P?.common)) {
-        const c = fixCommon({ name: str(pr.label, 80), text: txt(pr.text), on: pr.enabled !== false, power: clamp(Math.round(num(pr.strength, 5) / 2), 1, 5), chance: clamp(Math.round(num(pr.chance, 70)), 0, 100), src: 'ccm' });
-        if (!c || data.common.some(x => norm(x.text) === norm(c.text))) continue;
-        data.common.push(c);
-        n++;
+        const hint = txt(pr.text);
+        if (!hint || out.some(x => norm(x.hint) === norm(hint))) continue;
+        const pw = clamp(Math.round(num(pr.strength, 5)), 1, 10);
+        out.push({ name: str(pr.label, 60) || str(hint, 40), hint, always: true, chance: clamp(Math.round(num(pr.chance, 70)), 1, 100), prio: pw <= 3 ? 1 : pw >= 8 ? 3 : 2, off: pr.enabled === false, src: 'ccm' });
     }
-    return n;
+    return out;
 }
 
 /** Журнал постов после удаления: записи переезжают за своими постами; ушедшие — откат с последнего к первому. */

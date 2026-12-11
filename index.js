@@ -1,8 +1,10 @@
 // ✦ Будуар — вход. Живёт рядом с Life (мост LifeBridge): его модели, тело, триггеры, доверие, фазы близости.
 // Заметка модели — через Life; границы — своим ключом в самый конец промпта (после режимов Life).
 // Плитка в основном Пульте Life, трекер «🌹 Будуар» в Сцене, чипы — в Пульте близости, сторож — под постом.
-// 0.2: режимы у каждого (флирт, искра, свои) — меняет Летописец тем же запросом; журнал поста — свайп и удаление
-// откатывают ступени, желания и режимы; «что ушло модели» — под постом и в «Что записал пост».
+// 0.2: журнал поста — свайп и удаление откатывают ступени и желания; «что ушло модели» — в «Что записал пост».
+// 0.3 (её вопрос «Там Нико никого не дублирует?»): своих «режимов» больше нет — вайбы горят по Life (состояние
+// «Внутри» и «Поведение на сцену»); «🌐 Общее» переехало в Life → Правила сцены (там 🎲 шанс); плавающей 🌹 и строки
+// под постом нет — это есть у Life (кнопка, плитка, чипы, «Что записал пост»).
 
 import * as C from './core.js';
 import * as S from './store.js';
@@ -24,13 +26,14 @@ function peopleFor(hot) {
     const names = U.scenePeople(hot);
     const st = U.chat();
     const mute = arr(st.mute);
+    const defs = S.get().modes;
     const out = [];
     for (const n of names) {
         const p = U.prof(n, false);
         const key = p?.key || U.keyOf(n);
         const user = U.same(n, U.userName());
-        // режим — только у персонажей: за неё пишет она сама
-        out.push({ key, name: n, user, p, mute: mute.includes(key), mode: user ? null : C.modeState(st, key) });
+        // вайбы — только у персонажей и только по Life: за неё пишет она сама
+        out.push({ key, name: n, user, p, mute: mute.includes(key), vibes: user ? [] : C.vibesOf(defs, U.lifeSig(n)) });
     }
     for (const P of out) {
         const pn = P.user ? out.find(x => !x.user)?.name : (out.find(x => x.user)?.name || out.find(x => x !== P)?.name);
@@ -63,12 +66,6 @@ function trustOf(a, b) {
     try { const r = api?.senses?.rel?.(a, b); return Number.isFinite(r?.trust) ? r.trust : null; } catch { return null; }
 }
 
-/** Кто говорит последним (для {{char}} в общих заметках). */
-function lastSpeaker() {
-    try { const ch = ctx().chat || []; for (let i = ch.length - 1; i >= 0; i--) if (!ch[i]?.is_user && !ch[i]?.is_system && ch[i]?.name) return ch[i].name; } catch { /* */ }
-    return ctx().name2 || '';
-}
-
 function build() {
     const mood = (() => { try { return api?.senses?.mood?.() || {}; } catch { return {}; } })();
     const heat = (() => { try { const h = api?.chatMeta?.()?.heat?.cur; return h ? { live: true, phase: h.phase || 'act' } : null; } catch { return null; } })();
@@ -81,7 +78,7 @@ function build() {
     const d = S.get();
     const out = C.buildPrompt({
         people, mood, heat, scene: st, body: sn.body, facts: sn.facts, trig: sn.trig, trust: trustOf, where,
-        fantasies: d.fantasies, modes: d.modes, common: d.common, settings: cfg(), userName: U.userName(), charName: lastSpeaker(),
+        fantasies: d.fantasies, modes: d.modes, settings: cfg(), userName: U.userName(),
     });
     // жесты, которые она сама взвела в «💗 Близость»
     const g = [];
@@ -123,13 +120,12 @@ function onReceived(id, type) {
     last.fresh = false;
     const sw = m.swipe_id ?? 0;
     const d = S.get();
-    const rec = { ...C.recMark(m, sw), at: Date.now(), picks: [], modes: { ...(last.modes || {}) }, common: [] };
+    const rec = { ...C.recMark(m, sw), at: Date.now(), picks: [], modes: { ...(last.modes || {}) } };
     for (const [key, r] of Object.entries(last.rolls || {})) {
         const who = d.profiles[key]?.name || key;
-        for (const x of arr(r.pick)) rec.picks.push({ who, key, kid: x.k.id, name: x.k.name, roll: x.roll, ch: x.ch, focus: !!x.e.focus, first: !!x.e.first, mode: rec.modes[key] || '' });
+        for (const x of arr(r.pick)) rec.picks.push({ who, key, kid: x.k.id, name: x.k.name, roll: x.roll, ch: x.ch, focus: !!x.e.focus, first: !!x.e.first, mode: arr(rec.modes[key]).find(id => x.k.modes.includes(id)) || '' });
         if (r.hint) rec.picks.push({ who, key, kid: r.hint.k.id, name: r.hint.k.name, roll: r.hint.roll, ch: r.hint.ch, hint: true });
     }
-    rec.common = arr(last.common).map(x => ({ id: x.c.id, name: x.c.name, roll: x.roll, ch: x.c.chance }));
     const s = U.chat();
     (s.ind[i] ||= {})[sw] = rec;
     const keys = Object.keys(s.ind).map(Number).sort((a, b) => a - b);
@@ -138,7 +134,7 @@ function onReceived(id, type) {
     paintSoon();
 }
 
-// ───────────── Летописец: сторож, ступени, желания, режимы ─────────────
+// ───────────── Летописец: сторож, ступени, желания ─────────────
 
 function chron(i) {
     if (!cfg().on || !S.isReady()) return null;
@@ -148,13 +144,11 @@ function chron(i) {
     try { const mood = api?.senses?.mood?.() || {}; hot = !!(mood.intimOn || mood.intimLevel || api?.chatMeta?.()?.heat?.cur) || HOT.test(String(m.mes || '').slice(0, 8000)); } catch { /* */ }
     const people = peopleFor(hot);
     const hasWish = people.some(P => P.p?.wishes?.some(w => w.hidden && !w.voiced));
-    const s = cfg();
-    const modesIn = s.modesOn !== false && s.modesAuto !== false ? C.modesInput(peopleFor(false), S.get().modes) : '';
-    if (!hot && !hasWish && !modesIn) return null;
+    if (!hot && !hasWish) return null;
     const P = hot ? people : people.map(x => ({ ...x, p: x.p ? { ...x.p, base: { ...x.p.base, hard: [] }, kinks: [] } : null }));
-    const input = [C.guardInput(P), modesIn].filter(Boolean).join('\n');
+    const input = C.guardInput(P);
     if (!input) return null;
-    return { key: `"bd": {"broke": [], "seen": [], "voiced": []${modesIn ? ', "mode": {}' : ''}}`, rule: C.GUARD_RULE + (modesIn ? C.MODE_RULE : ''), tokens: 220 + (modesIn ? 90 : 0), input };
+    return { key: '"bd": {"broke": [], "seen": [], "voiced": []}', rule: C.GUARD_RULE, tokens: 220, input };
 }
 
 function afterPost(i, j, m) {
@@ -164,12 +158,12 @@ function afterPost(i, j, m) {
     const sw = msg.swipe_id ?? 0;
     const d = S.get();
     const people = [...peopleFor(true), ...peopleFor(false)].filter((P, k, a) => a.findIndex(x => x.name === P.name) === k);
-    const res = C.guardApply({ post: msg.mes, j, people, settings: cfg(), modes: d.modes });
+    const res = C.guardApply({ post: msg.mes, j, people, settings: cfg() });
     const s = U.chat();
     const G = (s.guard[i] && !s.guard[i].list && typeof s.guard[i] === 'object') ? s.guard[i] : (s.guard[i] = {});
     if (res.broke.length) G[sw] = { list: res.broke, at: Date.now(), ...C.recMark(msg, sw) }; else delete G[sw];
     if (!Object.keys(G).length) delete s.guard[i];
-    // журнал поста: этот свайп заменяет другой — тот откатывается (ступени, желания, режимы — как до поста)
+    // журнал поста: этот свайп заменяет другой — тот откатывается (ступени, желания — как до поста)
     const L = (s.log[i] ||= {});
     for (const [k, rec] of Object.entries(L)) if (Number(k) !== sw && rec.on) { C.undoJournal(d, s, rec.list); rec.on = false; }
     const legacy = !!s.done?.[i] && !Object.keys(L).some(k => Number(k) !== sw);   // запись 0.1 — без журнала: повторно не применяю
@@ -179,7 +173,6 @@ function afterPost(i, j, m) {
         const partnerOf = (who) => people.find(P => P.name === who)?.partner?.name || '';
         for (const c of C.applySeen(d, res.seen, partnerOf, i, list)) if (c.to === 'once') toasts.push(`впервые: ${esc(c.kink)} — ${esc(short(c.who))}`); else toasts.push(`теперь их обычное: ${esc(c.kink)}`);
         for (const v of C.applyVoiced(d, res.voiced, i, list)) toasts.push(`${esc(short(v.who))} проговорился: ${esc(v.t)}`);
-        C.applyModes(s, res.mode, i, list);
         // Летописец Life заметил вкусы — сразу в профиль (вкусы — «может», жёсткий отказ — граница)
         for (const t of arr(j?.turnons).slice(0, 4)) {
             const who = people.find(P => U.same(P.name, t?.who))?.name || t?.who;
@@ -203,7 +196,6 @@ function afterPost(i, j, m) {
     try { api?.updatePrompt?.(); } catch { /* */ }
     setTimeout(U.paintAll, 60);
     U.renderSoon();
-    U.fabSync();
 }
 
 // ───────────── свайп, удаление, правка — журнал за ними ─────────────
@@ -222,7 +214,7 @@ function onSwiped(id) {
         const cur = L[sw];
         if (cur && !cur.on) { C.redoJournal(d, s, cur.list); cur.on = true; ch = true; }
     }
-    if (ch) { S.save(); U.saveChat(); try { api?.updatePrompt?.(); } catch { /* */ } U.renderSoon(); U.fabSync(); }
+    if (ch) { S.save(); U.saveChat(); try { api?.updatePrompt?.(); } catch { /* */ } U.renderSoon(); }
     paintSoon();
 }
 
@@ -236,7 +228,7 @@ function onDeleted() {
     ch = C.healByText(s.ind, chat) || ch;
     ch = C.healByText(s.guard, chat) || ch;
     for (const k of Object.keys(s.done || {})) if (Number(k) >= chat.length) { delete s.done[k]; ch = true; }
-    if (ch) { S.save(); U.saveChat(); try { api?.updatePrompt?.(); } catch { /* */ } U.renderSoon(); U.fabSync(); }
+    if (ch) { S.save(); U.saveChat(); try { api?.updatePrompt?.(); } catch { /* */ } U.renderSoon(); }
     paintSoon();
 }
 
@@ -271,15 +263,13 @@ function recs(i) {
     const ind = s.ind?.[i]?.[sw];
     if (ind) {
         arr(ind.picks).forEach((x, n) => out.push({ id: `bdp${n}`, g: 'Будуар', icon: x.hint ? 'spark' : 'dice', t: `ушло модели: ${short(x.who)} — ${x.name}${x.focus ? ' (взвела в пульте)' : x.first ? ' (впервые)' : x.hint ? ` (намёк вне постели, кубик ${x.roll})` : ` (кубик ${x.roll} из ${x.ch})`}${x.mode ? ` · режим «${U.modeName(x.mode)}»` : ''}` }));
-        for (const [key, id] of Object.entries(ind.modes || {})) out.push({ id: `bdm${key}`, g: 'Будуар', icon: 'flame', t: `${short(S.get().profiles[key]?.name || key)} был в режиме «${U.modeName(id)}» — модель знала` });
-        arr(ind.common).forEach((x, n) => out.push({ id: `bdc${n}`, g: 'Будуар', icon: 'dice', t: `🌐 общее: ${x.name} (кубик ${x.roll} из ${x.ch})` }));
+        for (const [key, ids0] of Object.entries(ind.modes || {})) { const ids = Array.isArray(ids0) ? ids0 : ids0 ? [ids0] : []; if (ids.length) out.push({ id: `bdm${key}`, g: 'Будуар', icon: 'flame', t: `${short(S.get().profiles[key]?.name || key)}: ${ids.map(id => U.modeName(id)).join(', ')} (по Life) — модель знала, как это у него` }); }
     }
     const L = s.log?.[i]?.[sw];
     if (L?.on) {
         L.list.forEach((e, n) => {
-            const del = async () => { C.undoJournal(S.get(), U.chat(), [e]); L.list = L.list.filter(x => x !== e); S.save(); U.saveChat(); U.renderSoon(); U.fabSync(); };
-            if (e.t === 'mode') out.push({ id: `bdj${n}`, g: 'Будуар', icon: 'flame', t: `${short(e.who)}: режим «${U.modeName(e.from)}» → «${U.modeName(e.to)}»`, del });
-            else if (e.t === 'seen' && e.from !== e.to) out.push({ id: `bdj${n}`, g: 'Будуар', icon: 'heart', t: `${e.to === 'once' ? 'впервые' : 'теперь их обычное'}: ${e.name} — ${short(e.who)}`, del });
+            const del = async () => { C.undoJournal(S.get(), U.chat(), [e]); L.list = L.list.filter(x => x !== e); S.save(); U.saveChat(); U.renderSoon(); };
+            if (e.t === 'seen' && e.from !== e.to) out.push({ id: `bdj${n}`, g: 'Будуар', icon: 'heart', t: `${e.to === 'once' ? 'впервые' : 'теперь их обычное'}: ${e.name} — ${short(e.who)}`, del });
             else if (e.t === 'voiced') out.push({ id: `bdj${n}`, g: 'Будуар', icon: 'ear', t: `${short(e.who)} проговорился: ${e.name}`, del });
         });
     }
@@ -311,15 +301,35 @@ function register() {
         api?.shelf?.tracker?.({
             id: 'buduar', ico: '🌹', name: 'Будуар',
             on: () => cfg().on,
-            hint: 'Пульт сцены: режимы людей (Авто — меняет Летописец, тап — держится), фетиш: тап — 🔥 в фокус, ещё тап — 🚫 сегодня нет. «Впервые» — для того, чего ещё не было. Фантазии — к месту в следующий ответ.',
+            hint: 'Пульт сцены: фетиш — тап 🔥 в фокус, ещё тап 🚫 сегодня нет; «впервые» — для того, чего ещё не было; фантазии — к месту в следующий ответ. Вайбы (флирт, искра) горят по Life: «Внутри» и «Поведение на сцену».',
             idle: 'Профилей пока нет — открой Будуар.',
-            state: () => { try { const m = api?.senses?.mood?.() || {}; return m.intimOn || m.intimLevel ? 'сцена' : U.modesLabel(); } catch { return ''; } },
+            state: () => { try { const m = api?.senses?.mood?.() || {}; return m.intimOn || m.intimLevel ? 'сцена' : U.vibesLabel(); } catch { return ''; } },
             html: () => U.pultHtml(true),
         });
     } catch (e) { console.warn('[Будуар] трекер', e); }
     try { api?.shelf?.recs?.((i) => recs(i)); } catch (e) { console.warn('[Будуар] что записал пост', e); }
-    S.load(cfg().file).then(() => { try { api?.updatePrompt?.(); } catch { /* */ } U.paintAll(); U.fabSync(); });
+    S.load(cfg().file).then(() => { moveCommon(); try { api?.updatePrompt?.(); } catch { /* */ } U.paintAll(); });
     return true;
+}
+
+/**
+ * 0.3 — «🌐 Общее» Будуара → Life «Правила сцены» (у правил теперь 🎲 шанс и «всегда — без сверки»).
+ * Переносит, когда Life отдаёт rules.add (1.3.2+); старый Life — заметки лежат как были, ничего не теряется.
+ */
+function moveCommon() {
+    const d = S.get();
+    if (!S.isReady() || !d.common.length || typeof api?.rules?.add !== 'function') return 0;
+    let n = 0;
+    const left = [];
+    for (const c of d.common) {
+        const r = C.commonRule(c, d.modes);
+        if (!r) continue;
+        try { if (api.rules.add(r)) n++; } catch (e) { console.warn('[Будуар] общее → правила', e); left.push(c); }
+    }
+    d.common = left;
+    S.save();
+    if (n) U.toast('success', `🌐 Общее переехало в Life → Правила сцены: ${n}. Шанс 🎲 и «когда» — при них.`, '🌹 Будуар', { timeOut: 7000 });
+    return n;
 }
 
 // «Не пропусти»: в её посте прямая просьба того, что «только если»
@@ -364,13 +374,11 @@ function settingsDrawer() {
         <div class="inline-drawer-toggle inline-drawer-header"><b>🌹 Будуар</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
         <div class="inline-drawer-content">
             <label class="checkbox_label"><input type="checkbox" id="bd_on" ${s.on ? 'checked' : ''}> Включено</label>
-            <label class="checkbox_label"><input type="checkbox" id="bd_fab" ${s.fab ? 'checked' : ''}> Плавающая кнопка 🌹 на экране</label>
-            <small>Профили близости: основа, фетиши с силой и контекстом, режимы (флирт, искра, свои), общие заметки, нежность, химия, фетиш-машина на Гроке. Пульт Life → «Близость» → 🌹, палочка → «Будуар», команда <code>/buduar</code>. Нужен Life 1.2+.</small>
+            <small>Профили близости: основа, фетиши с силой и контекстом, вайбы (флирт, искра, свои — горят по Life), нежность, химия, фетиш-машина на Гроке. Пульт Life → «Близость» → 🌹, палочка → «Будуар», команда <code>/buduar</code>. Нужен Life 1.3.2+.</small>
             <div class="menu_button" id="bd_open" style="margin-top:6px">Открыть</div>
         </div>
     </div>`);
-    document.getElementById('bd_on')?.addEventListener('change', (e) => { cfg().on = !!e.target.checked; U.saveCfg(); try { api?.updatePrompt?.(); } catch { /* */ } if (!cfg().on) setEnd(''); U.fabSync(); });
-    document.getElementById('bd_fab')?.addEventListener('change', (e) => { cfg().fab = !!e.target.checked; U.saveCfg(); U.fabSync(); });
+    document.getElementById('bd_on')?.addEventListener('change', (e) => { cfg().on = !!e.target.checked; U.saveCfg(); try { api?.updatePrompt?.(); } catch { /* */ } if (!cfg().on) setEnd(''); });
     document.getElementById('bd_open')?.addEventListener('click', () => U.open());
 }
 
@@ -379,12 +387,12 @@ function registerSlash() {
         const { SlashCommandParser, SlashCommand } = ctx();
         SlashCommandParser.addCommandObject(SlashCommand.fromProps({
             name: 'buduar',
-            helpString: 'Будуар: профили близости. /buduar pult — пульт сцены; common — общие заметки; lib — все профили; machine — фетиш-машина; tender — нежность; chem — химия.',
+            helpString: 'Будуар: профили близости. /buduar pult — пульт сцены; lib — все профили; machine — фетиш-машина; tender — нежность; chem — химия.',
             returns: 'ничего',
             unnamedArgumentList: [],
             callback: (_a, v) => {
                 const w = String(v || '').trim().toLowerCase();
-                const map = { pult: 'pult', пульт: 'pult', machine: 'machine', машина: 'machine', tender: 'tender', нежность: 'tender', chem: 'chem', химия: 'chem', common: 'common', общее: 'common', lib: 'lib', все: 'lib', библиотека: 'lib', cfg: 'cfg' };
+                const map = { pult: 'pult', пульт: 'pult', machine: 'machine', машина: 'machine', tender: 'tender', нежность: 'tender', chem: 'chem', химия: 'chem', lib: 'lib', все: 'lib', библиотека: 'lib', cfg: 'cfg' };
                 U.open(map[w] || '');
                 return '';
             },
@@ -397,10 +405,14 @@ globalThis.Buduar = {
     open: (tab, who) => U.open(tab, who),
     /** ⭐ Абзац поста — образцом к фетишу или жесту (лист выбора). */
     fromLine: (i, line, sent, who) => U.fromLine(i, line, sent, who),
-    /** Life не шлёт свою строку «Вкусы в постели», когда Будуар уже ведёт вкусы. */
-    owns: (what) => {
+    /**
+     * Life не шлёт своё, когда это ведёт Будуар: 'tastes' — строку «Вкусы в постели» (Пульт близости);
+     * 'bed' + кто — «как он в постели» из «Внутри» (1.3.2), если у его профиля есть основа, границы или фетиши.
+     */
+    owns: (what, who = '') => {
         if (!cfg().on || !S.isReady()) return false;
         if (what === 'tastes') return Object.values(S.get().profiles).some(p => p.kinks.length || p.base.hard.length);
+        if (what === 'bed') { const p = who ? U.prof(who, false) : null; return !!p && (!!p.base.style || !!p.base.note || p.base.hard.length > 0 || p.kinks.some(k => k.state === 'yes' || k.state === 'maybe')); }
         return false;
     },
     /** Колпак на оттенок секса Life. */
@@ -412,9 +424,8 @@ globalThis.Buduar = {
     /** Из Шкафа: хэды 18+ → профиль. items: [{ t, kind: 'kink'|'limit'|'after'|'words'|'other', name }] */
     importShkaf: (who, items) => { const p = U.prof(who); const n = C.fromShkaf(p, items); if (n) S.save(); U.renderSoon(); return n; },
     lastRolls: () => last?.rolls || null,
-    /** 0.2 — режим человека в этом чате: { id, auto, name, ico } и поставить руками (id 'auto' — вернуть Летописцу). */
-    modeOf: (who) => { try { const st = C.modeState(U.chat(), U.keyOf(who)); return { ...st, name: U.modeName(st.id), ico: U.modeIco(st.id) }; } catch { return null; } },
-    setMode: (who, id) => U.setMode(who, id),
+    /** 0.3 — какие вайбы у него горят сейчас (по Life): [{ id, name, ico }]. Ставит их Life: «Внутри» и «Поведение на сцену». */
+    vibesOf: (who) => { try { return C.vibesOf(S.get().modes, U.lifeSig(who)).map(id => ({ id, name: U.modeName(id), ico: U.modeIco(id) })); } catch { return []; } },
     /** Всё целиком — для копии (тот же формат, что ⬇ в ⚙). */
     exportAll: () => C.exportAll(S.get()),
 };
@@ -436,7 +447,7 @@ jQuery(async () => {
     }, 500);
     try {
         const { eventSource, event_types: E } = ctx();
-        eventSource.on(E.CHAT_CHANGED, () => { last = null; if (U.isOpen()) U.close(); setEnd(''); paintSoon(); setTimeout(U.fabSync, 300); });
+        eventSource.on(E.CHAT_CHANGED, () => { last = null; if (U.isOpen()) U.close(); setEnd(''); paintSoon(); });
         for (const ev of [E.CHARACTER_MESSAGE_RENDERED, E.MESSAGE_UPDATED, E.MORE_MESSAGES_LOADED]) if (ev) eventSource.on(ev, paintSoon);
         if (E.MESSAGE_RECEIVED) eventSource.on(E.MESSAGE_RECEIVED, (id, type) => { try { onReceived(id, type); } catch (e) { console.warn('[Будуар] что ушло модели', e); } });
         if (E.MESSAGE_SWIPED) eventSource.on(E.MESSAGE_SWIPED, (id) => { try { onSwiped(id); } catch (e) { console.warn('[Будуар] свайп', e); } });

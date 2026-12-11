@@ -1,4 +1,5 @@
-// node --test tests/ — Будуар 0.2: режимы, общее, лимит, пауза, журнал поста, файлы, перенос из Character Chemistry.
+// node --test tests/ — Будуар 0.2–0.3: вайбы (0.3 — горят по Life), общее → Правила сцены Life, лимит, пауза, журнал поста,
+// файлы, перенос из Character Chemistry.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../core.js';
@@ -7,23 +8,30 @@ const seq = (...xs) => { let i = 0; return () => xs[Math.min(i++, xs.length - 1)
 const mk = (name, f) => { const p = C.newProfile(name, name); f?.(p); return p; };
 const D = () => C.fixData({});
 
-test('данные 0.1 → 0.2: заводские режимы, пустое общее и теги, у фетишей — в игре, без режимов', () => {
+test('данные 0.1/0.2 → 0.3: заводские вайбы по Life, у фетишей — в игре, без вайбов; старый свой режим — на Life по словам', () => {
     const old = { v: 1, profiles: { 'Bucky Barnes': { name: 'Bucky Barnes', kinks: [{ k: 'praise', name: 'Похвала' }] } }, fantasies: [] };
     const d = C.fixData(old);
-    assert.equal(d.v, 2);
+    assert.equal(d.v, 3);
     assert.deepEqual(d.modes.map(m => m.id), ['flirt', 'spark']);
-    assert.ok(d.modes.every(m => m.factory && m.auto));
+    assert.ok(d.modes.every(m => m.factory && Array.isArray(m.life) && !('cond' in m) && !('auto' in m)));
+    assert.deepEqual(d.modes[0].life, ['st:playful', 'beh:flirt', 'beh:tease']);
+    assert.deepEqual(d.modes[1].life, ['st:aroused', 'beh:desire']);
     assert.deepEqual(d.common, []);
     assert.deepEqual(d.tags, []);
     const k = d.profiles['Bucky Barnes'].kinks[0];
     assert.equal(k.on, true);
     assert.deepEqual(k.modes, []);
     assert.equal(d.profiles['Bucky Barnes'].max, null);
-    // заводской режим удалить нельзя — только вернуть как было
-    d.modes[0].cond = 'моё';
+    // заводской вайб удалить нельзя — только вернуть как было
+    d.modes[0].life = ['beh:joke'];
     assert.ok(C.dropMode(d, 'flirt'));
-    assert.equal(d.modes.find(m => m.id === 'flirt').cond.startsWith('игривое'), true);
+    assert.deepEqual(d.modes.find(m => m.id === 'flirt').life, ['st:playful', 'beh:flirt', 'beh:tease']);
     assert.equal(C.fixData({ modes: [] }).modes.length, 2, 'пустой список — заводские возвращаются');
+    // 0.2: свой режим со своим условием → вайб на состояния Life по словам
+    const v2 = C.fixData({ v: 2, modes: [{ id: 'flirt', name: 'Флирт', ico: '😏', cond: 'x', auto: true }, { id: 'mabc00001', name: 'Скучает', ico: '🌙', cond: 'тоскует по ней, когда её нет', auto: true }] });
+    assert.deepEqual(v2.modes.find(m => m.id === 'flirt').life, ['st:playful', 'beh:flirt', 'beh:tease'], 'заводской 0.2 — заводские сигналы');
+    assert.deepEqual(v2.modes.find(m => m.id === 'mabc00001').life, ['st:sad', 'beh:needy']);
+    assert.deepEqual(C.fixMode({ id: 'mabc00002', name: 'Своё', life: ['st:playful', 'чушь', 'beh:Flirt', 'beh:flirt'] }).life, ['st:playful', 'beh:flirt'], 'только сигналы Life, без дублей');
 });
 
 test('пауза и лимит профиля: ⏸ не бросается; 0 — только взведённое в пульте', () => {
@@ -56,28 +64,39 @@ test('честный отбор: при pickBy=fair сила не решает',
     assert.ok(seen.has(1), 'честно — попадают и слабые');
 });
 
-test('режим: фетиши к режиму, фазы пусто → только в режиме; заметка «сейчас — флирт» (авто — контекст, руками — держать)', () => {
+test('вайб: горит по Life; фетиши к вайбу, фазы пусто → только в вайбе; заметка — только его, без пересказа состояния', () => {
     const d = D();
     const b = mk('Bucky Barnes', p => { p.modeNotes.flirt = { note: 'грубовато, по-бруклински, подколами' }; });
     const tease = b.kinks[b.kinks.push(C.fixKink({ name: 'Дразнит', chance: 100, modes: ['flirt'] })) - 1];
-    assert.deepEqual(C.kinkPhases(tease), [], 'привязан к режиму без фаз — только в режиме');
+    assert.deepEqual(C.kinkPhases(tease), [], 'привязан к вайбу без фаз — только в вайбе');
     assert.equal(C.eligible(b, tease, { phase: 'act', scene: {} }).ok, false);
-    assert.equal(C.eligible(b, tease, { phase: 'mode', mode: 'flirt', scene: {} }).ok, true);
-    assert.equal(C.eligible(b, tease, { phase: 'mode', mode: 'spark', scene: {} }).ok, false);
+    assert.equal(C.eligible(b, tease, { phase: 'mode', modes: ['flirt'], scene: {} }).ok, true);
+    assert.equal(C.eligible(b, tease, { phase: 'mode', modes: ['spark'], scene: {} }).ok, false);
+    assert.equal(C.eligible(b, tease, { phase: 'mode', modes: ['spark', 'flirt'], scene: {} }).ok, true, 'горят два — годится привязанное к любому');
+    // сигналы Life → вайбы
+    assert.deepEqual(C.lifeSignals({ id: 'playful' }, { desire: 2, shy: 0 }), ['st:playful', 'beh:desire']);
+    assert.deepEqual(C.vibesOf(d.modes, ['st:playful']), ['flirt']);
+    assert.deepEqual(C.vibesOf(d.modes, ['beh:desire', 'beh:tease']), ['flirt', 'spark']);
+    assert.deepEqual(C.vibesOf(d.modes, ['st:sad']), []);
     const h = mk('Hedy Barlow');
-    const people = (mode) => [{ key: b.key, name: 'Bucky Barnes', p: b, partner: { name: 'Hedy Barlow', p: h }, mode }, { key: h.key, name: 'Hedy Barlow', user: true, p: h, partner: { name: 'Bucky Barnes', p: b }, mode: null }];
-    const auto = C.buildPrompt({ people: people({ id: 'flirt', auto: true }), mood: {}, modes: d.modes, rng: seq(0.01), userName: 'Hedy Barlow', settings: { outside: false, wishes: false, gestureChance: 0 } });
-    assert.match(auto.life, /Bucky сейчас — флирт \(игривое/);
-    assert.match(auto.life, /контекст, а не цель/);
-    assert.match(auto.life, /как это у него: грубовато, по-бруклински/);
-    assert.match(auto.life, /к месту \(кубик\): Bucky — Дразнит/);
-    assert.deepEqual(auto.modes, { [b.key]: 'flirt' });
-    const hand = C.buildPrompt({ people: people({ id: 'flirt', auto: false }), mood: {}, modes: d.modes, rng: seq(0.01), userName: 'Hedy Barlow', settings: { outside: false, wishes: false, gestureChance: 0 } });
-    assert.match(hand.life, /задано игроком — держи/);
-    const none = C.buildPrompt({ people: people({ id: 'none', auto: true }), mood: {}, modes: d.modes, rng: seq(0.01), userName: 'Hedy Barlow', settings: { outside: false, wishes: false, gestureChance: 0 } });
-    assert.doesNotMatch(none.life, /сейчас —/);
-    const off = C.buildPrompt({ people: people({ id: 'flirt', auto: true }), mood: {}, modes: d.modes, rng: seq(0.01), settings: { modesOn: false, outside: false, wishes: false, gestureChance: 0 } });
-    assert.doesNotMatch(off.life, /флирт/, 'режимы выключены — ни слова');
+    const people = (vibes) => [{ key: b.key, name: 'Bucky Barnes', p: b, partner: { name: 'Hedy Barlow', p: h }, vibes }, { key: h.key, name: 'Hedy Barlow', user: true, p: h, partner: { name: 'Bucky Barnes', p: b }, vibes: [] }];
+    const S0 = { outside: false, wishes: false, gestureChance: 0 };
+    const on = C.buildPrompt({ people: people(['flirt']), mood: {}, modes: d.modes, rng: seq(0.01), userName: 'Hedy Barlow', settings: S0 });
+    assert.match(on.life, /Будуар — Bucky сейчас: флирт\. как это у него: флирт — грубовато, по-бруклински/);
+    assert.match(on.life, /к месту \(кубик\): Bucky — Дразнит/);
+    assert.doesNotMatch(on.life, /контекст, а не цель|задано игроком|игривое или/, 'состояние модели говорит Life — Будуар его не пересказывает');
+    assert.deepEqual(on.modes, { [b.key]: ['flirt'] });
+    const none = C.buildPrompt({ people: people([]), mood: {}, modes: d.modes, rng: seq(0.01), userName: 'Hedy Barlow', settings: S0 });
+    assert.doesNotMatch(none.life, /сейчас:/);
+    // горит, а своего к нему ничего — молчим и не пишем «модель знала»
+    const bare = C.buildPrompt({ people: people(['spark']), mood: {}, modes: d.modes, rng: seq(0.01), userName: 'Hedy Barlow', settings: S0 });
+    assert.doesNotMatch(bare.life, /сейчас:/);
+    assert.deepEqual(bare.modes, {});
+    const off = C.buildPrompt({ people: people(['flirt']), mood: {}, modes: d.modes, rng: seq(0.01), settings: { ...S0, modesOn: false } });
+    assert.doesNotMatch(off.life, /флирт/, 'вайбы выключены — ни слова');
+    // в постели вайбы не нужны — там фазы Life
+    const hot = C.buildPrompt({ people: people(['flirt']), mood: { intimOn: true }, modes: d.modes, rng: seq(0.01), userName: 'Hedy Barlow', settings: S0 });
+    assert.doesNotMatch(hot.life, /сейчас: флирт/);
 });
 
 test('🔕 молчит в этом чате: ни основы, ни фетишей — а границы уходят', () => {
@@ -90,24 +109,22 @@ test('🔕 молчит в этом чате: ни основы, ни фетиш
     assert.equal(cold.life, '');
 });
 
-test('🌐 общее: фазы и режимы, у каждой свой кубик, лимит; {{char}} и {{user}} подставляются', () => {
+test('🌐 общее 0.2 → правило Life «Правила сцены»: фазы и вайбы — «когда» словами, пусто — всегда; в заметку Будуара не идёт', () => {
     const d = D();
-    d.common.push(C.fixCommon({ name: 'Запах', text: 'одна деталь запаха рядом с {{char}} и {{user}}', chance: 100 }));
-    d.common.push(C.fixCommon({ name: 'В постели', text: 'тягуче', chance: 100, phases: ['act'] }));
-    d.common.push(C.fixCommon({ name: 'Флирт', text: 'искры в разговоре', chance: 100, modes: ['flirt'] }));
-    d.common.push(C.fixCommon({ name: 'Выкл', text: 'нет', chance: 100, on: false }));
-    d.common.push(C.fixCommon({ name: 'Редко', text: 'иногда', chance: 0 }));
-    const names = (o) => C.rollCommon(d.common, o, seq(0.5), { ...C.DEF, commonMax: 9 }).map(x => x.c.name).sort();
-    assert.deepEqual(names({ phase: 'out' }), ['Запах']);
-    assert.deepEqual(names({ phase: 'act' }), ['В постели', 'Запах']);
-    assert.deepEqual(names({ phase: 'out', modes: ['flirt'] }), ['Запах', 'Флирт']);
-    assert.equal(C.rollCommon(d.common, { phase: 'act' }, seq(0.5), { ...C.DEF, commonMax: 1 }).length, 1, 'лимит');
-    const b = mk('Bucky Barnes');
-    const out = C.buildPrompt({ people: [{ key: b.key, name: 'Bucky Barnes', p: b, partner: null, mode: null }], mood: {}, common: d.common, modes: d.modes, rng: seq(0.5), userName: 'Hedy Barlow', charName: 'Bucky Barnes', settings: { commonMax: 1, outside: false, wishes: false } });
-    assert.match(out.life, /для всей сцены \(кубик\): Запах .*рядом с Bucky и Hedy/);
-    assert.equal(out.common.length, 1);
-    const offAll = C.buildPrompt({ people: [], mood: {}, common: d.common, rng: seq(0.5), settings: { commonOn: false } });
-    assert.equal(offAll.life, '');
+    const a = C.commonRule({ name: 'Запах', text: 'одна деталь запаха рядом с {{char}}', chance: 60, power: 2 }, d.modes);
+    assert.deepEqual(a, { name: 'Запах', hint: 'одна деталь запаха рядом с {{char}}', when: '', always: true, chance: 60, prio: 1, off: false, src: 'buduar' });
+    const b = C.commonRule({ name: 'В постели', text: 'тягуче', chance: 100, power: 4, phases: ['fore', 'act'], on: false }, d.modes);
+    assert.equal(b.when, 'в сцене близости: прелюдия или секс');
+    assert.deepEqual([b.always, b.chance, b.prio, b.off], [false, 100, 3, true]);
+    const c = C.commonRule({ name: 'Флирт', text: 'искры в разговоре', modes: ['flirt', 'spark'] }, d.modes);
+    assert.equal(c.when, 'кто-то в сцене — флирт или искра');
+    assert.equal(C.commonRule({ name: 'пусто' }, d.modes), null, 'без текста — нечего переносить');
+    // в самой заметке Будуара общего больше нет
+    const p = mk('Bucky Barnes');
+    const out = C.buildPrompt({ people: [{ key: p.key, name: 'Bucky Barnes', p, partner: null, vibes: [] }], mood: {}, common: [C.fixCommon({ name: 'x', text: 'для всех', chance: 100 })], modes: d.modes, rng: seq(0.5), settings: { outside: false, wishes: false } });
+    assert.equal(out.life, '');
+    assert.equal(out.common, undefined);
+    assert.equal(C.rollCommon, undefined);
 });
 
 test('{{char}} в «как это у него» — его имя', () => {
@@ -118,30 +135,21 @@ test('{{char}} в «как это у него» — его имя', () => {
     assert.match(out.life, /не переносить на других и не приписывать Hedy/);
 });
 
-test('Летописец: режимы — вход, разбор только живых смен, ручной не трогает', () => {
-    const d = D();
-    d.modes.push({ id: 'mjealous1', name: 'Ревнует', ico: '😤', cond: 'ревнует к чужому вниманию', auto: true, factory: false });
-    d.modes.push({ id: 'mhand0001', name: 'Только руками', ico: '✦', cond: '', auto: false, factory: false });
-    const b = mk('Bucky Barnes', p => { p.modeNotes.flirt = { cond: 'подкалывает и улыбается краем рта' }; });
-    const n = mk('Natasha Romanoff');
-    const people = [{ name: 'Bucky Barnes', p: b, mode: { id: 'none', auto: true } }, { name: 'Natasha Romanoff', p: n, mode: { id: 'spark', auto: false } }, { name: 'Hedy Barlow', p: mk('Hedy Barlow'), mode: null, user: true }];
-    const inp = C.modesInput(people, d.modes);
-    assert.match(inp, /flirt — Флирт/);
-    assert.match(inp, /mjealous1 — Ревнует: ревнует к чужому вниманию/);
-    assert.doesNotMatch(inp, /mhand0001/, 'режим «только руками» Летописцу не показываю');
-    assert.match(inp, /Bucky Barnes: сейчас none; flirt у него — подкалывает/);
-    assert.doesNotMatch(inp, /Natasha/, 'ручной — не спрашиваю');
-    assert.doesNotMatch(inp, /Hedy/, 'за неё режим не ведётся');
-    const ch = C.modeChanges({ mode: { Bucky: 'mjealous1', 'Natasha Romanoff': 'flirt', Hedy: 'flirt', Чужой: 'flirt' } }, people, d.modes);
-    assert.deepEqual(ch, [{ who: 'Bucky Barnes', key: b.key, from: 'none', to: 'mjealous1' }]);
-    assert.deepEqual(C.modeChanges({ mode: { Bucky: 'mhand0001' } }, people, d.modes), [], 'не-авто режим Летописцу не даётся');
-    assert.deepEqual(C.modeChanges({ mode: { Bucky: 'none' } }, people, d.modes), [], 'и так none');
-    const g = C.guardApply({ post: 'Он улыбнулся.', j: { bd: { mode: { Bucky: 'flirt' } } }, people, modes: d.modes });
-    assert.deepEqual(g.mode.map(x => x.to), ['flirt']);
-    assert.deepEqual(C.guardApply({ post: '', j: { bd: { mode: { Bucky: 'flirt' } } }, people, modes: d.modes, settings: { ...C.DEF, modesAuto: false } }).mode, []);
+test('Летописец: у Будуара больше нет своего вопроса про режимы — только сторож; поле mode из старых ответов не трогает', () => {
+    assert.equal(C.MODE_RULE, undefined);
+    assert.equal(C.modesInput, undefined);
+    assert.equal(C.modeChanges, undefined);
+    assert.doesNotMatch(C.GUARD_RULE, /mode/);
+    const b = mk('Bucky Barnes');
+    const g = C.guardApply({ post: 'Он улыбнулся.', j: { bd: { mode: { Bucky: 'flirt' } } }, people: [{ name: 'Bucky Barnes', p: b }] });
+    assert.deepEqual(Object.keys(g).sort(), ['broke', 'seen', 'voiced']);
+    // настройки 0.2, которых больше нет, убираются
+    const s = C.cfgFix({ modesAuto: false, commonOn: true, commonMax: 3, indMode: true, indRolls: true, fab: true, fabPos: { mobile: { x: 1, y: 1 } } });
+    for (const k of ['modesAuto', 'commonOn', 'commonMax', 'indMode', 'indRolls', 'fab', 'fabPos']) assert.ok(!(k in s), k);
+    assert.equal(s.modesOn, true);
 });
 
-test('журнал поста: режимы, ступени, желания — свайп откатывает и возвращает', () => {
+test('журнал поста: ступени, желания — свайп откатывает и возвращает; записи 0.2 о режимах — без дела', () => {
     const d = D();
     const b = mk('Bucky Barnes');
     const h = mk('Hedy Barlow');
@@ -149,26 +157,21 @@ test('журнал поста: режимы, ступени, желания — 
     d.profiles[h.key] = h;
     const praise = C.addFromCatalog(b, 'praise', { state: 'fantasy' });
     b.wishes.push({ id: 'w1', t: 'чтобы она осталась', hidden: true, voiced: false, mes: null });
-    const st = { mode: {} };
+    const st = {};
     const list = [];
     C.applySeen(d, [{ who: 'Bucky Barnes', key: b.key, kid: praise.id }], () => 'Hedy Barlow', 7, list);
     C.applyVoiced(d, [{ who: 'Bucky Barnes', key: b.key, wid: 'w1' }], 7, list);
-    C.applyModes(st, [{ who: 'Bucky Barnes', key: b.key, from: 'none', to: 'flirt' }], 7, list);
+    list.push({ t: 'mode', who: 'Bucky Barnes', key: b.key, from: 'none', to: 'flirt', prev: null, next: { id: 'flirt', auto: true, mes: 7 } });
     assert.equal(C.withStatus(praise, 'Hedy Barlow'), 'once');
     assert.equal(b.wishes[0].voiced, true);
-    assert.equal(st.mode[b.key].id, 'flirt');
     C.undoJournal(d, st, list);
     assert.equal(C.withStatus(praise, 'Hedy Barlow'), 'never', 'ступень откатилась');
     assert.equal(b.wishes[0].voiced, false);
-    assert.equal(st.mode[b.key], undefined);
     C.redoJournal(d, st, list);
     assert.equal(C.withStatus(praise, 'Hedy Barlow'), 'once');
-    assert.equal(st.mode[b.key].id, 'flirt');
-    // она поставила режим руками после поста — откат его не трогает; ручной Летописец не меняет
-    st.mode[b.key] = { id: 'spark', auto: false };
-    C.undoJournal(d, st, list);
-    assert.equal(st.mode[b.key].id, 'spark');
-    assert.deepEqual(C.applyModes(st, [{ who: 'Bucky Barnes', key: b.key, from: 'spark', to: 'none' }], 8, []), []);
+    assert.equal(b.wishes[0].voiced, true);
+    assert.deepEqual(st, {}, 'запись 0.2 о режиме ничего не заводит');
+    assert.equal(C.applyModes, undefined);
 });
 
 test('записи постов после удаления: съехали — переезжают, пропали — откат', () => {
@@ -236,7 +239,7 @@ test('файлы: всё целиком — слить и заменить; пр
     assert.equal(C.importOwn(z, { format: 'нечто' }), null);
 });
 
-test('Character Chemistry → Будуар: режимы в фазы и режимы, сила 10→5, выключенные — на паузе, свои режимы, общее', () => {
+test('Character Chemistry → Будуар: режимы в фазы и вайбы, сила 10→5, выключенные — на паузе, свои режимы — вайбы на Life, общее — в правила Life', () => {
     const lib = {
         format: 'character-chemistry-manager', version: 1, settings: {
             modeDefinitions: { flirt: { id: 'flirt', name: 'Flirt', icon: 'fa-star', condition: 'x', auto: true }, mode_abc: { id: 'mode_abc', name: 'Ревнует', icon: 'fa-face-angry', condition: 'ревнует к чужому вниманию', auto: true } },
@@ -251,7 +254,7 @@ test('Character Chemistry → Будуар: режимы в фазы и режи
                     mode_abc: [{ label: 'Метит', text: 'ладонь на пояснице на людях', strength: 8, chance: 50 }],
                 },
             }],
-            constructor: { enabled: true, maxInjectsPerTurn: 2, prompts: [{ label: 'Запах', text: 'деталь запаха', strength: 4, chance: 60, enabled: true }] },
+            constructor: { enabled: true, maxInjectsPerTurn: 2, prompts: [{ label: 'Запах', text: 'деталь запаха', strength: 4, chance: 60, enabled: true }, { label: 'Тише', text: 'тише', strength: 9, chance: 100, enabled: false }] },
         },
     };
     const P = C.ccmParse(lib);
@@ -266,15 +269,20 @@ test('Character Chemistry → Будуар: режимы в фазы и режи
     assert.deepEqual([by('Похвала').phases, by('Похвала').on, by('Похвала').power], [['act', 'peak'], false, 1]);
     assert.deepEqual(by('Плед').phases, ['after']);
     const jm = d.modes.find(m => m.name === 'Ревнует');
-    assert.ok(jm && jm.ico === '😤' && /ревнует к чужому/.test(jm.cond));
+    assert.ok(jm && jm.ico === '😤' && !('cond' in jm));
+    assert.deepEqual(jm.life, ['beh:jealous'], 'свой режим CCM — вайб на «ревнует» из Поведения на сцену');
     assert.deepEqual([by('Метит').modes, C.kinkPhases(by('Метит'))], [[jm.id], []]);
     assert.equal(p.max, 2);
     assert.equal(p.ava, 'data:image/webp;base64,AAAA');
     assert.ok(d.tags.some(t => t.name === 'Modern AU') && p.tags.length === 1);
     assert.equal(C.ccmTake(d, P, 0, 'Bucky Barnes', 'Bucky Barnes'), 0, 'второй раз — без дублей');
-    assert.equal(C.ccmTakeCommon(d, P), 1);
-    assert.equal(d.common[0].name, 'Запах');
-    assert.equal(d.common[0].power, 2);
+    // общие промпты — правилами Life: «всегда», шанс как был, сила → приоритет
+    assert.deepEqual(C.ccmCommonRules(P), [
+        { name: 'Запах', hint: 'деталь запаха', always: true, chance: 60, prio: 2, off: false, src: 'ccm' },
+        { name: 'Тише', hint: 'тише', always: true, chance: 100, prio: 3, off: true, src: 'ccm' },
+    ]);
+    assert.deepEqual(d.common, [], 'в Будуар общее больше не кладём');
+    assert.equal(C.ccmTakeCommon, undefined);
     // профиль-экспорт и сами настройки расширения тоже понимаем
     assert.equal(C.ccmParse({ format: 'character-chemistry-profile', version: 1, profile: lib.settings.characters[0], modeDefinitions: lib.settings.modeDefinitions, tags: lib.settings.tags }).chars.length, 1);
     assert.equal(C.ccmParse(lib.settings).chars.length, 1);
