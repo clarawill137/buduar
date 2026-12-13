@@ -3,9 +3,11 @@
 // заметка модели, сторож границ, колпак на тон Life, химия пары, ступени, желания, фантазии, машина, перенос.
 
 import { str, txt, arr, num, clamp, uid, norm, similar, short } from './kit.js';
-import { KINKS, LIMITS, STYLES, PHASES, TONES, ROUGH_TONES, POWER_WORDS, FM_MAP, LANGS, WHERE, MODES0, LIFE_WORDS, TAG_COLORS, CCM_ICO, catKink, limitById, styleById, presetById } from './catalog.js';
+import { KINKS, LIMITS, STYLES, PHASES, TONES, ROUGH_TONES, POWER_WORDS, FM_MAP, MODES0, LIFE_WORDS, TAG_COLORS, CCM_ICO, catKink, limitById, styleById, presetById } from './catalog.js';
+import { fixRomance, resetRomance, mergeRomance, applyRCollected, rGuardInput, rRegexHits, rUndo, rRedo } from './rcore.js';
+import { rlimitById } from './rcatalog.js';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
 // ───────────── настройки ─────────────
 
@@ -20,7 +22,6 @@ export const DEF = {
     cap: true,            // колпак на оттенок Life (жёстко/зло → стиль основы)
     outside: true,        // намёки вне постели
     outsideChance: 15,
-    gestureChance: 22,    // мелочь нежности вне сцен
     wishes: true,         // тайные желания всплывают
     wishChance: 6,
     body: true,           // тело сегодня (срок, раны, рука, Камни)
@@ -28,10 +29,18 @@ export const DEF = {
     focusMax: 2,          // сколько фетишей на человека в одном ответе (у профиля может быть свой лимит)
     pickBy: 'power',      // кого берёт кубик, если выпало больше лимита: 'power' — сильные первыми, 'fair' — честно поровну
     modesOn: true,        // вайбы вне постели (флирт, искра, свои) — горят по Life: «Внутри» и «Поведение на сцену»
+    // 0.4 — 💗 романтика (её «такое же для романтики», 12.12.2026)
+    romOn: true,          // романтика уходит модели
+    romMax: 2,            // карточек на человека за ответ в «своих» моментах (на чувствах, свидание, после ссоры…)
+    romDay: 30,           // «между делом»: от шанса карточки остаётся столько процентов, и не больше одной
+    romWishes: true,      // тайные мечты о них двоих всплывают
+    romWishChance: 6,
+    romGuard: true,       // сторож «никогда» романтики под постом
+    romBy: 'deep',        // кто пишет романтику (машина, сбор, «как у него»): 'deep' — умная модель Life, '18' — профиль Грока
     file: 'buduar.json',
 };
 /** 0.3 убрал: свои режимы с Летописцем (modesAuto), 🌐 Общее (commonOn/commonMax — теперь Правила сцены Life), строку под постом (indMode/indRolls), плавающую 🌹 (fab/fabPos). */
-const GONE = ['modesAuto', 'commonOn', 'commonMax', 'indMode', 'indRolls', 'fab', 'fabPos'];
+const GONE = ['modesAuto', 'commonOn', 'commonMax', 'indMode', 'indRolls', 'fab', 'fabPos', 'gestureChance'];
 export function cfgFix(s) {
     for (const [k, v] of Object.entries(DEF)) if (s[k] === undefined) s[k] = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
     for (const k of GONE) delete s[k];
@@ -40,12 +49,13 @@ export function cfgFix(s) {
 
 // ───────────── данные ─────────────
 
-export const emptyData = () => ({ v: 3, profiles: {}, fantasies: [], modes: MODES0.map(m => ({ ...m, life: [...m.life], factory: true })), common: [], tags: [], at: 0 });
+export const emptyData = () => ({ v: 4, profiles: {}, fantasies: [], dreams: [], modes: MODES0.map(m => ({ ...m, life: [...m.life], factory: true })), common: [], tags: [], at: 0 });
 
 export function fixData(d) {
     const out = d && typeof d === 'object' ? d : emptyData();
     if (!out.profiles || typeof out.profiles !== 'object') out.profiles = {};
     out.fantasies = arr(out.fantasies).map(fixFantasy).filter(Boolean);
+    out.dreams = arr(out.dreams).map(fixFantasy).filter(Boolean);   // 0.4: её мечты романтики на потом
     out.modes = fixModes(out.modes);
     out.common = arr(out.common).map(fixCommon).filter(Boolean);
     out.tags = fixTags(out.tags);
@@ -55,12 +65,13 @@ export function fixData(d) {
         const q = fixProfile(p, k, p?.name || k);
         q.tags = q.tags.filter(id => tagIds.has(id));
         for (const x of q.kinks) { x.tags = x.tags.filter(id => tagIds.has(id)); x.modes = x.modes.filter(id => modeIds.has(id)); }
+        for (const x of q.romance.cards) x.tags = x.tags.filter(id => tagIds.has(id));
         for (const id of Object.keys(q.modeNotes)) if (!modeIds.has(id)) delete q.modeNotes[id];
         out.profiles[k] = q;
     }
     // 0.3: «🌐 Общее» переезжает в Life → Правила сцены (index.js, когда Life отдаёт rules.add); до переезда лежит как было
     for (const c of out.common) { c.modes = c.modes.filter(id => modeIds.has(id)); c.tags = c.tags.filter(id => tagIds.has(id)); }
-    out.v = 3;
+    out.v = 4;
     return out;
 }
 
@@ -136,7 +147,7 @@ export function addTag(data, name, color = '') {
 /** Тег убран — уходит и из профилей, фетишей, общих. */
 export function dropTag(data, id) {
     data.tags = data.tags.filter(t => t.id !== id);
-    for (const p of Object.values(data.profiles)) { p.tags = p.tags.filter(x => x !== id); for (const k of p.kinks) k.tags = k.tags.filter(x => x !== id); }
+    for (const p of Object.values(data.profiles)) { p.tags = p.tags.filter(x => x !== id); for (const k of p.kinks) k.tags = k.tags.filter(x => x !== id); for (const k of p.romance.cards) k.tags = k.tags.filter(x => x !== id); }
     for (const c of data.common) c.tags = c.tags.filter(x => x !== id);
 }
 /** Вайб убран (свой) — уходит из фетишей, общих, заметок профилей; заводской — только возвращается как было. */
@@ -169,8 +180,6 @@ export function fixProfile(p0, key, name) {
     const b = p.base && typeof p.base === 'object' ? p.base : {};
     const w = b.words && typeof b.words === 'object' ? b.words : {};
     const l = b.libido && typeof b.libido === 'object' ? b.libido : {};
-    const r = p.romance && typeof p.romance === 'object' ? p.romance : {};
-    const lang = r.lang && typeof r.lang === 'object' ? r.lang : {};
     return {
         key: str(p.key) || key,
         name: str(p.name) || name || key,
@@ -187,12 +196,8 @@ export function fixProfile(p0, key, name) {
             exp: txt(b.exp),
         },
         kinks: arr(p.kinks).map(fixKink).filter(Boolean),
-        romance: {
-            lang: Object.fromEntries(LANGS.map(([k]) => [k, clamp(Math.round(num(lang[k], 0)), 0, 5)])),
-            gestures: arr(r.gestures).map(fixGesture).filter(Boolean),
-            melts: arr(r.melts).map(fixLine).filter(Boolean),
-            hurts: arr(r.hurts).map(fixLine).filter(Boolean),
-        },
+        // 0.4: романтика — своя основа, карточки, мечты (жесты 0.3 переехали в карточки, id те же)
+        romance: fixRomance(p.romance),
         wishes: arr(p.wishes).map(fixWish).filter(Boolean),
         // 0.2: свой лимит фетишей за ответ (null — общий; 0 — кубик молчит, идёт только взведённое в пульте), теги,
         // свой аватар (для тех, у кого нет карточки), режимы у него: своё условие и «как это у него»
@@ -227,16 +232,6 @@ function fixSoft(x) {
     if (typeof x === 'string') x = { t: x };
     if (!x || typeof x !== 'object' || !txt(x.t)) return null;
     return { id: str(x.id) || uid('s'), t: txt(x.t), cond: txt(x.cond) };
-}
-function fixLine(x) {
-    if (typeof x === 'string') x = { t: x };
-    if (!x || typeof x !== 'object' || !txt(x.t)) return null;
-    return { id: str(x.id) || uid('l'), t: txt(x.t) };
-}
-export function fixGesture(g) {
-    if (typeof g === 'string') g = { t: g };
-    if (!g || typeof g !== 'object' || !txt(g.t)) return null;
-    return { id: str(g.id) || uid('g'), t: txt(g.t), power: clamp(Math.round(num(g.power, 3)), 1, 5), chance: clamp(Math.round(num(g.chance, 40)), 0, 100), where: WHERE.some(x => x[0] === g.where) ? g.where : 'any', ex: arr(g.ex).map(txt).filter(Boolean).slice(0, 4) };
 }
 function fixWish(x) {
     if (typeof x === 'string') x = { t: x };
@@ -343,6 +338,7 @@ export function copyProfile(src, key, name) {
     p.name = name;
     for (const k of p.kinks) { k.with = {}; k.seenWith = {}; }
     for (const w of p.wishes) { w.voiced = false; w.mes = null; }
+    resetRomance(p.romance);
     return p;
 }
 
@@ -476,18 +472,6 @@ function weighted(list, w, rng) {
     return list[list.length - 1] || null;
 }
 
-function gestureFor(p, where, rng) {
-    const list = p.romance.gestures.filter(g => g.where === 'any' || g.where === where);
-    if (!list.length) return null;
-    const g = weighted(list, x => x.chance * x.power, rng);
-    return g;
-}
-
-const LANG_TEXT = { words: 'словами', time: 'временем вместе', gifts: 'подарками', service: 'заботой делом', touch: 'касаниями' };
-function langTop(p) {
-    return Object.entries(p.romance.lang).filter(([, v]) => v >= 3).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => LANG_TEXT[k]);
-}
-
 /**
  * Заметка модели. I: { people: [{ key, name, user, p, partner: { name, p } | null, mute, vibes: [id вайбов, что горят по Life] }],
  * mood, heat, scene, body: { имя: [строки] }, facts: { имя: { pregWeek, hurt, stones, sleep } }, trig: { имя: [строки] }, trust(a, b),
@@ -564,16 +548,9 @@ export function buildPrompt(I) {
                 if (bits.length) { say(`[Будуар — ${nm} сейчас: ${mds.map(m => m.name.toLowerCase()).join(', ')}. ${bits.join('. ')}. Поведением, взглядом, словом — не называя и не перенося на других.]`); active[p.key] = ids; }
                 modeSaid = bits.length > 0;   // ничего своего к вайбу — намёк вне постели идёт как обычно
             }
-            if (bond) {
-                const bits = [];
-                const lt = langTop(p);
-                if (lt.length) bits.push(`любит ${lt.join(' и ')}`);
-                const g = gestureFor(p, I.where || 'home', rng);
-                if (g && Math.floor(rng() * 100) + 1 <= Math.max(g.chance, 35)) bits.push(`к месту (кубик): ${g.t}${g.ex.length ? ` — например: «${unq(cutEx(g.ex[0], 300))}»` : ''}`);
-                if (p.romance.melts.length) bits.push(`растапливает: ${p.romance.melts.map(x => x.t).join('; ')}`);
-                if (p.romance.hurts.length) bits.push(`ранит — не делать: ${p.romance.hurts.map(x => x.t).join('; ')}`);
-                if (bits.length) say(`[Будуар — как любит ${nm}: ${bits.join('. ')}.]`);
-            } else {
+            // 0.4: как он любит вне постели (языки, жесты, растапливает/ранит) — это романтика (rcore.js); в сцене на чувствах
+            // эротических намёков нет
+            if (!bond) {
                 if (s.outside && !modeSaid) {
                     const r = rollFor(p, { ...cx, phase: 'out' }, rng, s);
                     rolls[p.key] = r;
@@ -583,10 +560,6 @@ export function buildPrompt(I) {
                         r.hint = x;
                         say(`[Будуар — вне постели, намёком (кубик): ${nm} — ${x.k.name}: ${x.k.text || catKink(x.k.k)?.d || ''}. Только деталью, взглядом, словом или жестом — без секса, сцена идёт своим ходом.]`);
                     }
-                }
-                if (pr) {
-                    const g = gestureFor(p, I.where || 'home', rng);
-                    if (g && Math.floor(rng() * 100) + 1 <= num(s.gestureChance, 22)) say(`[Будуар — мелочь нежности к месту (кубик): ${nm} — ${g.t}. Если сцена позволяет — между делом, без нажима.]`);
                 }
             }
         }
@@ -645,12 +618,13 @@ export function capTone(tone, { manual = false, people = [], scene = {}, setting
 // ───────────── сторож границ ─────────────
 
 export const GUARD_RULE = `
-bd — Будуар (18+), сверка поста: {"broke":[{"who":"чья граница нарушена — имя из списка","lim":"id границы из списка","q":"дословная цитата из поста с этим местом, 3–25 слов"}],"seen":[{"who":"имя","k":"id фетиша из списка"}],"voiced":["id тайного желания, если в посте оно высказано вслух или раскрыто"]}. broke — только явное нарушение «НИКОГДА» из списка ниже (рука на горле, пощёчина, кровь…), не похожее и не намёк; seen — фетиши из списка, которые в посте реально были; нечего — пустые списки.`;
+bd — Будуар, сверка поста: {"broke":[{"who":"чья граница нарушена — имя из списка","lim":"id границы из списка","q":"дословная цитата из поста с этим местом, 3–25 слов"}],"seen":[{"who":"имя","k":"id фетиша из списка"}],"rseen":[{"who":"имя","k":"id из списка «Романтика»"}],"voiced":["id тайного желания или мечты, если в посте оно высказано вслух или раскрыто"]}. broke — только явное нарушение «НИКОГДА» из списка ниже (рука на горле, пощёчина, крик на неё, сюсюканье…), не похожее и не намёк; seen — фетиши из списка, которые в посте реально были; rseen — романтические жесты из списка «Романтика», которые в посте правда случились (не намёк и не мысль); нечего — пустые списки.`;
 
-export function guardInput(people) {
+export function guardInput(people, rpeople = []) {
     const lim = [];
     const kin = [];
     const wsh = [];
+    const rg = rGuardInput(rpeople);
     for (const P of arr(people)) {
         const p = P.p;
         if (!p) continue;
@@ -662,8 +636,10 @@ export function guardInput(people) {
         const ws = p.wishes.filter(w => w.hidden && !w.voiced).map(w => `${w.id} — ${w.t}`);
         if (ws.length) wsh.push(`${nm}: ${ws.join('; ')}`);
     }
-    if (!lim.length && !kin.length && !wsh.length) return '';
-    return ['Будуар (для поля bd):', lim.length ? `Границы «НИКОГДА»:\n${lim.join('\n')}` : '', kin.length ? `Фетиши:\n${kin.join('\n')}` : '', wsh.length ? `Тайные желания:\n${wsh.join('\n')}` : ''].filter(Boolean).join('\n');
+    lim.push(...rg.lim);
+    wsh.push(...rg.wishes);
+    if (!lim.length && !kin.length && !wsh.length && !rg.cards.length) return '';
+    return ['Будуар (для поля bd):', lim.length ? `Границы «НИКОГДА»:\n${lim.join('\n')}` : '', kin.length ? `Фетиши:\n${kin.join('\n')}` : '', rg.cards.length ? `Романтика:\n${rg.cards.join('\n')}` : '', wsh.length ? `Тайные желания и мечты:\n${wsh.join('\n')}` : ''].filter(Boolean).join('\n');
 }
 
 const plainLow = (t) => String(t || '').replace(/<[^>]+>/g, ' ').replace(/[*_~`]+/g, '').replace(/\s+/g, ' ').toLowerCase().replace(/ё/g, 'е');
@@ -692,8 +668,8 @@ export function regexHits(text, people) {
     return out;
 }
 
-/** Ответ Летописца + регекс → что записать. j — весь JSON Летописца. */
-export function guardApply({ post, j, people, settings = DEF }) {
+/** Ответ Летописца + регекс → что записать. j — весь JSON Летописца. rpeople — у кого сейчас романтика (с партнёром в сцене). */
+export function guardApply({ post, j, people, rpeople = [], settings = DEF }) {
     const bd = j?.bd && typeof j.bd === 'object' ? j.bd : {};
     const low = plainLow(post);
     const byName = (n) => arr(people).find(P => norm(P.name) === norm(n) || short(P.name).toLowerCase() === String(n || '').toLowerCase()) || null;
@@ -704,10 +680,16 @@ export function guardApply({ post, j, people, settings = DEF }) {
             const q = str(x?.q).replace(/^[«"“„]+|[»"”]+$/g, '');
             if (!P || q.length < 6 || !low.includes(plainLow(q).slice(0, 24))) continue;
             const h = P.p?.base?.hard?.find(y => y.id === x?.lim || y.k === x?.lim || norm(y.t) === norm(x?.lim));
-            if (!h) continue;
-            broke.push({ who: P.name, lim: limitById(h.k)?.name || h.t, hid: h.id, q, src: 'chron' });
+            if (h) { broke.push({ who: P.name, lim: limitById(h.k)?.name || h.t, hid: h.id, q, src: 'chron' }); continue; }
+            // 0.4: граница романтики — только у того, у кого романтика сейчас в игре
+            const R = arr(rpeople).find(y => y.name === P.name);
+            const rh = R?.p?.romance?.base?.hard?.find(y => y.id === x?.lim || y.k === x?.lim || norm(y.t) === norm(x?.lim));
+            if (rh && settings.romGuard !== false) broke.push({ who: P.name, lim: rlimitById(rh.k)?.name || rh.t, hid: rh.id, q, src: 'chron', kind: 'rom' });
         }
-        if (settings.guardRe !== false) for (const r of regexHits(post, people)) if (!broke.some(b => b.hid === r.hid)) broke.push(r);
+        if (settings.guardRe !== false) {
+            for (const r of regexHits(post, people)) if (!broke.some(b => b.hid === r.hid)) broke.push(r);
+            if (settings.romGuard !== false) for (const r of rRegexHits(post, rpeople)) if (!broke.some(b => b.hid === r.hid)) broke.push(r);
+        }
     }
     const seen = [];
     for (const x of arr(bd.seen).slice(0, 12)) {
@@ -715,11 +697,19 @@ export function guardApply({ post, j, people, settings = DEF }) {
         const k = P?.p?.kinks?.find(y => y.id === x?.k);
         if (k) seen.push({ who: P.name, key: P.p.key, kid: k.id });
     }
+    const rseen = [];
+    for (const x of arr(bd.rseen).slice(0, 12)) {
+        const P = arr(rpeople).find(y => norm(y.name) === norm(x?.who) || short(y.name).toLowerCase() === String(x?.who || '').toLowerCase());
+        const k = P?.p?.romance?.cards?.find(y => y.id === x?.k);
+        if (k) rseen.push({ who: P.name, key: P.p.key, cid: k.id });
+    }
     const voiced = [];
+    const rvoiced = [];
     for (const id of arr(bd.voiced).slice(0, 4)) {
         for (const P of arr(people)) { const w = P.p?.wishes?.find(y => y.id === id); if (w) voiced.push({ who: P.name, key: P.p.key, wid: w.id }); }
+        for (const P of arr(rpeople)) { const w = P.p?.romance?.wishes?.find(y => y.id === id); if (w && !rvoiced.some(v => v.wid === w.id)) rvoiced.push({ who: P.name, key: P.p.key, wid: w.id }); }
     }
-    return { broke, seen, voiced };
+    return { broke, seen, rseen, voiced, rvoiced };
 }
 
 /** Ступени пары: увиденный фетиш двигает статус с партнёром. → [{ who, kink, from, to }] перемены. */
@@ -762,6 +752,7 @@ export function applyVoiced(data, voiced, mes = null, journal = null) {
  */
 export function undoJournal(data, st, list) {
     for (const e of arr(list).slice().reverse()) {
+        if (e.t === 'rseen' || e.t === 'rvoiced') { rUndo(data, e); continue; }
         if (e.t === 'seen') {
             const k = data.profiles[e.key]?.kinks.find(y => y.id === e.kid);
             if (!k || k.with[e.pk] !== e.next.with || k.seenWith[e.pk] !== e.next.seen) continue;
@@ -775,6 +766,7 @@ export function undoJournal(data, st, list) {
 }
 export function redoJournal(data, st, list) {
     for (const e of arr(list)) {
+        if (e.t === 'rseen' || e.t === 'rvoiced') { rRedo(data, e); continue; }
         if (e.t === 'seen') {
             const k = data.profiles[e.key]?.kinks.find(y => y.id === e.kid);
             if (!k) continue;
@@ -914,15 +906,14 @@ export function parseMachine(j, { dice = false, rng = Math.random } = {}) {
 }
 
 export function collectMessages({ who, about = '', traits = [], p = null, partner = '', era = '' }) {
-    const sys = `${ADULT} По описанию персонажа собери его профиль близости: стиль в постели по умолчанию, жёсткие границы, мягкие (с условием), что гасит желание, тело (что учитывать всегда), слова в постели, либидо, фетиши с силой и контекстом, как он любит вне постели, тайные желания. Только то, что следует из описания, травм, тела и характера; не выдумывай лишнего.
+    const sys = `${ADULT} По описанию персонажа собери его профиль близости: стиль в постели по умолчанию, жёсткие границы, мягкие (с условием), что гасит желание, тело (что учитывать всегда), слова в постели, либидо, фетиши с силой и контекстом, тайные желания. Только то, что следует из описания, травм, тела и характера; не выдумывай лишнего. Как он любит вне постели — не сюда (это романтика, она собирается отдельно).
 Ответ — строго один JSON по-русски:
 {"base":{"style":"tender|passion|play|he|she|free","note":"своими словами, 0–2 предложения","hard":["id из списка или своя короткая строка"],"soft":[{"t":"что","cond":"при каком условии"}],"after":"что ему нужно после","cold":"что гасит желание","bodyNote":"что в теле учитывать всегда","words":{"call":"как зовёт партнёра","never":"чего никогда не скажет","lang":"язык и манера"},"libido":{"lvl":3,"note":""},"exp":"опыт до этой истории, одна строка"},
 "kinks":[{"k":"id из каталога или пусто","name":"коротко","state":"yes|maybe|fantasy|no","power":3,"chance":50,"role":"gives|gets|both","phases":["fore","act","peak","after","out"],"tones":[],"outside":false,"text":"как это у него, 1–3 предложения"}],
-"romance":{"lang":{"words":0,"time":0,"gifts":0,"service":0,"touch":0},"gestures":[{"t":"жест","where":"any|home|public|apart"}],"melts":["что растапливает"],"hurts":["что ранит — не делать"]},
 "wishes":[{"t":"тайное желание","hidden":true}]}
 Границы-id: ${LIMITS.map(l => `${l.id} (${l.name})`).join(', ')}.
 Каталог фетишей (id): ${KINKS.map(k => `${k.id} — ${k.name}`).join('; ')}.
-До 14 фетишей; lvl, power — 1…5; chance — 0…100; языки любви — 0…5.`;
+До 14 фетишей; lvl, power — 1…5; chance — 0…100.`;
     const user = [
         `Персонаж: ${who}${era ? ` · эпоха: ${era}` : ''}`,
         about ? `Что о нём известно:\n${about}` : '',
@@ -950,11 +941,8 @@ export function applyCollected(p, j) {
         const k = fixKink({ ...k0, k: c ? c.id : '', name: str(k0?.name) || c?.name, src: 'card' });
         if (k) { p.kinks.push(k); n++; }
     }
-    const r = j?.romance || {};
-    for (const [k] of LANGS) if (Number.isFinite(Number(r.lang?.[k])) && !p.romance.lang[k]) p.romance.lang[k] = clamp(Math.round(r.lang[k]), 0, 5);
-    for (const g of arr(r.gestures)) { const x = fixGesture(g); if (x && !p.romance.gestures.some(y => similar(y.t, x.t) > 0.6)) { p.romance.gestures.push(x); n++; } }
-    for (const m of arr(r.melts)) { const x = fixLine(m); if (x && !p.romance.melts.some(y => similar(y.t, x.t) > 0.6)) { p.romance.melts.push(x); n++; } }
-    for (const m of arr(r.hurts)) { const x = fixLine(m); if (x && !p.romance.hurts.some(y => similar(y.t, x.t) > 0.6)) { p.romance.hurts.push(x); n++; } }
+    // старый ответ (0.3) мог принести и «как любит вне постели» — это теперь романтика
+    if (j?.romance && typeof j.romance === 'object') n += applyRCollected(p, j.romance);
     for (const w of arr(j?.wishes)) { const x = fixWish(w); if (x && !p.wishes.some(y => similar(y.t, x.t) > 0.6)) { p.wishes.push(x); n++; } }
     return n;
 }
@@ -971,14 +959,6 @@ export function describeMessages({ who, k, about = '', partner = '', era = '' })
     return [{ role: 'system', content: sys }, { role: 'user', content: user }];
 }
 
-export function romanceMessages({ who, about = '', partner = '', p = null }) {
-    const sys = `Ты помогаешь автору литературной ролевой. Как этот персонаж любит вне постели: языки любви, свои жесты, что его растапливает, что ранит. Ответ — строго один JSON по-русски: {"lang":{"words":0,"time":0,"gifts":0,"service":0,"touch":0},"gestures":[{"t":"конкретный жест, его манерой","where":"any|home|public|apart","ex":"строка прозой"}],"melts":["что растапливает"],"hurts":["что ранит — не делать"]}. Языки — 0…5, жестов 6–10, конкретных, не банальных.`;
-    const user = [`Персонаж: ${who}`, partner ? `Любит: ${partner}` : '', about ? `Что о нём известно:\n${about}` : '', p?.romance?.gestures?.length ? `Уже есть: ${p.romance.gestures.map(g => g.t).join('; ')}` : ''].filter(Boolean).join('\n\n');
-    return [{ role: 'system', content: sys }, { role: 'user', content: user }];
-}
-export function applyRomance(p, j) {
-    return applyCollected(p, { romance: { ...j, gestures: arr(j?.gestures).map(g => ({ ...g, ex: g?.ex ? [g.ex] : [] })) } });
-}
 
 // ───────────── перенос: Fetish Manager, Life «В постели», Шкаф ─────────────
 
@@ -1065,7 +1045,7 @@ export function exportProfile(data, key) {
     const p = data.profiles[key];
     if (!p) return null;
     const usedM = new Set([...p.kinks.flatMap(k => k.modes), ...Object.keys(p.modeNotes)]);
-    const usedT = new Set([...p.tags, ...p.kinks.flatMap(k => k.tags)]);
+    const usedT = new Set([...p.tags, ...p.kinks.flatMap(k => k.tags), ...p.romance.cards.flatMap(k => k.tags)]);
     return { format: FILE_ONE, v: 2, at: new Date().toISOString(), profile: clone(p), modes: data.modes.filter(m => !m.factory && usedM.has(m.id)).map(clone), tags: data.tags.filter(t => usedT.has(t.id)).map(clone) };
 }
 
@@ -1093,6 +1073,7 @@ function remap(p, mm, tm) {
     const m = (id) => mm[id] || (MODES0.some(f => f.id === id) ? id : null);
     p.tags = p.tags.map(id => tm[id]).filter(Boolean);
     for (const k of p.kinks) { k.modes = k.modes.map(m).filter(Boolean); k.tags = k.tags.map(id => tm[id]).filter(Boolean); }
+    for (const k of p.romance.cards) k.tags = k.tags.map(id => tm[id]).filter(Boolean);
     const notes = {};
     for (const [id, v] of Object.entries(p.modeNotes)) { const to = m(id); if (to) notes[to] = v; }
     p.modeNotes = notes;
@@ -1114,9 +1095,7 @@ export function mergeProfile(dst, src) {
         dst.kinks.push(fixKink({ ...clone(k), id: uid('k') }));
         n++;
     }
-    for (const [k, v] of Object.entries(src.romance.lang)) if (v && !dst.romance.lang[k]) dst.romance.lang[k] = v;
-    for (const g of src.romance.gestures) if (!dst.romance.gestures.some(y => similar(y.t, g.t) > 0.6)) { dst.romance.gestures.push({ ...clone(g), id: uid('g') }); n++; }
-    for (const f of ['melts', 'hurts']) for (const x of src.romance[f]) if (!dst.romance[f].some(y => similar(y.t, x.t) > 0.6)) { dst.romance[f].push({ ...x, id: uid('l') }); n++; }
+    n += mergeRomance(dst, src);
     for (const w of src.wishes) if (!dst.wishes.some(y => similar(y.t, w.t) > 0.6)) { dst.wishes.push({ ...w, id: uid('w') }); n++; }
     for (const [id, v] of Object.entries(src.modeNotes)) if (!dst.modeNotes[id]) { dst.modeNotes[id] = { ...v }; n++; }
     for (const t of src.tags) if (!dst.tags.includes(t)) dst.tags.push(t);
@@ -1147,6 +1126,7 @@ export function importOwn(data, j, { replace = false, keyFor = (name) => ({ key:
             else { data.profiles[key] = p; n += p.kinks.length + 1; profiles++; }
         }
         for (const f of src.fantasies) if (!data.fantasies.some(x => norm(x.t) === norm(f.t))) { data.fantasies.push({ ...f, id: uid('f') }); n++; }
+        for (const f of src.dreams) if (!data.dreams.some(x => norm(x.t) === norm(f.t))) { data.dreams.push({ ...f, id: uid('f') }); n++; }
         for (const c0 of src.common) {
             const c = { ...c0, id: uid('c'), modes: c0.modes.map(id => mm[id] || id), tags: c0.tags.map(id => tm[id]).filter(Boolean) };
             if (!data.common.some(x => norm(x.name) === norm(c.name) && norm(x.text) === norm(c.text))) { data.common.push(fixCommon(c)); n++; }

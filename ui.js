@@ -1,4 +1,5 @@
-// ✦ Будуар — интерфейс: панель на весь экран (🔥 Страсть · 💗 Нежность · ⚖ Химия · 🎰 Машина · 🎛 Пульт · 📚 · ⚙),
+// ✦ Будуар — интерфейс: панель на весь экран, два крыла — 🔥 Страсть (профиль · ⚖ Химия · 🎰 Машина · 🎛 Пульт) и
+// 💗 Романтика 0.4 (профиль · ⚖ · 💌 Машина · 🎛 Пульт — rui.js), общие 📚 и ⚙;
 // листы-редакторы, пульт сцены (он же — в Пульте близости Life), сторож под постом. 0.3: вайбы горят по Life,
 // «🌐 Общее» — в Life → Правила сцены; плавающей 🌹 и строки под постом нет (у Life есть кнопка, плитка и чипы).
 // Все тапы — data-bd, один слушатель на документе: так кнопки работают и в своей панели, и внутри листов Life.
@@ -6,8 +7,13 @@
 import * as C from './core.js';
 import * as S from './store.js';
 import * as AI from './ai.js';
+import * as R from './rcore.js';
+import * as RU from './rui.js';
 import { str, txt, arr, num, clamp, esc, norm, short, plural, similar } from './kit.js';
-import { KINKS, CATS, LIMITS, STYLES, PRESETS, PHASES, TONES, STATES, ROLES, WITH, LANGS, WHERE, GESTURES, MODE_ICOS, TAG_COLORS, LIFE_ST, LIFE_BEH, catKink, limitById, styleById, catName, toneName, phaseName } from './catalog.js';
+import { KINKS, CATS, LIMITS, STYLES, PRESETS, PHASES, TONES, STATES, ROLES, WITH, MODE_ICOS, TAG_COLORS, LIFE_ST, LIFE_BEH, catKink, limitById, styleById, catName, toneName, phaseName } from './catalog.js';
+import { rlimitById, rwhenName, RSTATES } from './rcatalog.js';
+
+export { rwhenName };
 
 const ctx = () => SillyTavern.getContext();
 let A = null;   // api Life
@@ -22,7 +28,9 @@ export function cfg() {
 }
 export const saveCfg = () => { try { ctx().saveSettingsDebounced(); } catch { /* */ } };
 
-const ui = { tab: 'passion', who: '', key: '', line: null, filter: 'all', q: '', tagF: '', kAll: false, libQ: '', libTag: '', profOpen: false, modeDraft: null, ccm: null, mach: { vibes: ['canon'], n: 4, dice: true, busy: false, cards: [] }, chemB: '', open: new Set(), busy: new Set() };
+const ui = { tab: 'passion', wing: 'passion', who: '', key: '', line: null, filter: 'all', q: '', tagF: '', kAll: false, libQ: '', libTag: '', profOpen: false, modeDraft: null, ccm: null, mach: { vibes: ['canon'], n: 4, dice: true, busy: false, cards: [] }, chemB: '', open: new Set(), busy: new Set(),
+    // 0.4 — 💗 романтика
+    rfilter: 'all', rq: '', rtagF: '', rAll: false, rmach: { vibes: ['canon'], n: 4, dice: true, busy: false, cards: [] } };
 
 // ───────────── подсказки ❓ ─────────────
 
@@ -34,6 +42,11 @@ const HELP = {
     lib: ['Все профили', 'Все люди и эпохи из файла Будуара, не только из этого чата. Тап — открыть и править; ⋯ — в этот чат, файл, аватар, удалить. Копия всего — файлом внизу.'],
     tags: ['Теги', 'Свои метки цветом — на профили и фетиши. Тап по тегу в списке — фильтр. 🏷 — переименовать, перекрасить, убрать.'],
     limit: ['Фетишей за ответ', 'Сколько его фетишей уходит в один ответ. «Общий» — из ⚙. 0 — кубик молчит, идёт только то, что ты взвела в пульте (фокус, «впервые»). Границы уходят всегда.'],
+    // 0.4 — романтика
+    rbase: ['Основа романтики', 'Как он с ней всегда — в любой сцене, где они вместе: стиль ухаживания, свои слова, градус нежности. Между делом модели уходит коротко (стиль, языки, как зовёт), в «своих» моментах — целиком: что не скажет, как мирится, что его закрывает, что растапливает и ранит. «Никогда» уходит в самый конец промпта всегда, пока она в его сцене или он в разлуке с ней, и сторож сверяет пост. «Только если» снимается её прямой просьбой в посте.'],
+    rcards: ['Карточки романтики', 'Жесты, слова, свидания, забота — у каждой: его / может / мечта / не его; сила — насколько заметно; частота — кубик перед ответом; когда — моменты: 🌤 между делом, 💗 на чувствах (Life «эмоц. близость»), 🌹 свидание (место или календарь), 🤝 после ссоры, 🫂 когда ей плохо, 📞 в разлуке, 🎄 праздник. «Между делом» — от шанса остаётся процент из ⚙ и не больше одной за ответ. Ступени с ней: ещё не было → однажды → их обычное — двигает Летописец.'],
+    rpult: ['Пульт романтики', 'Карточка: тап — 💗 в фокус (без броска, вне момента), ещё тап — 🚫 сегодня нет, ещё — как обычно; ± — сила на сцену. «Впервые» — для того, чего у них ещё не было. Её мечты на потом — тап, и это случится в следующем ответе; 📍 — по месту сцены. Всё взведённое гаснет само, когда сменилась глава (место). Тон, кто делает шаг, где и темп — в Life → «💗 Пульт романтики».'],
+    rlimit: ['Карточек за ответ', 'Сколько его карточек романтики уходит в один ответ в «своих» моментах (на чувствах, свидание, после ссоры, когда плохо, разлука, праздник). «Общий» — из ⚙. Между делом — не больше одной. 0 — кубик молчит, идёт только взведённое в пульте.'],
 };
 const helpBtn = (k) => (HELP[k] ? `<button class="bd-help" data-bd="help" data-v="${k}" aria-label="Подсказка">?</button>` : '');
 
@@ -153,7 +166,14 @@ export function chat() {
     if (!s.scene || typeof s.scene !== 'object') s.scene = {};
     const sc = s.scene;
     for (const x of ['focus', 'off', 'adj']) if (!sc[x] || typeof sc[x] !== 'object') sc[x] = {};
-    for (const x of ['cue', 'lift', 'cueG']) if (!Array.isArray(sc[x])) sc[x] = [];
+    for (const x of ['cue', 'lift']) if (!Array.isArray(sc[x])) sc[x] = [];
+    delete sc.cueG;   // 0.3: жесты «к месту в следующий ответ» — в 0.4 их ведёт пульт романтики (sc.r)
+    // 0.4 — сцена романтики: фокус, «сегодня нет», ±, впервые, её заказ; ch — с какой главы (сменилась — гаснет)
+    if (!sc.r || typeof sc.r !== 'object') sc.r = {};
+    for (const x of ['focus', 'off', 'adj']) if (!sc.r[x] || typeof sc.r[x] !== 'object') sc.r[x] = {};
+    if (!Array.isArray(sc.r.cue)) sc.r.cue = [];
+    if (sc.r.first === undefined) sc.r.first = null;
+    if (sc.r.ch === undefined) sc.r.ch = null;
     for (const x of ['guard', 'log', 'ind']) if (!s[x] || typeof s[x] !== 'object' || Array.isArray(s[x])) s[x] = {};
     delete s.mode;   // 0.2 держал свои «режимы» — в 0.3 вайбы горят по Life
     for (const x of ['extra', 'mute']) if (!Array.isArray(s[x])) s[x] = [];
@@ -210,11 +230,13 @@ function host() {
 }
 export const isOpen = () => !!document.getElementById('bd-dialog')?.open;
 
+const ROM_TABS = ['romance', 'rchem', 'rmachine', 'rpult'];
 export async function open(tab = '', who = '') {
     if (!A) { toast('warning', 'Будуар живёт рядом с Life, а Life не найден (нужен мост LifeBridge)'); return; }
     if (!A.hasChat?.()) { toast('info', 'Сначала открой чат'); return; }
     await S.load(cfg().file);
-    if (tab) ui.tab = tab;
+    if (tab === 'tender') tab = 'romance';   // 0.3 «💗 Нежность» — теперь крыло романтики
+    if (tab) { ui.tab = tab; if (ROM_TABS.includes(tab)) ui.wing = 'romance'; else if (!['lib', 'cfg'].includes(tab)) ui.wing = 'passion'; }
     const people = cast();
     if (who) { ui.who = canon(who); ui.key = ''; }
     if (!ui.who || !people.some(n => same(n, ui.who))) ui.who = people.find(n => !same(n, userName())) || people[0] || '';
@@ -237,7 +259,12 @@ export function close() {
 let rt = 0;
 export function renderSoon() { clearTimeout(rt); rt = setTimeout(() => { if (isOpen()) render(); }, 90); }
 
-const TABS = [['passion', '🔥', 'Страсть'], ['tender', '💗', 'Нежность'], ['chem', '⚖', 'Химия'], ['machine', '🎰', 'Машина'], ['pult', '🎛', 'Пульт'], ['lib', '📚', ''], ['cfg', '⚙', '']];
+const WINGS = {
+    passion: [['passion', '🔥', 'Страсть'], ['chem', '⚖', 'Химия'], ['machine', '🎰', 'Машина'], ['pult', '🎛', 'Пульт'], ['lib', '📚', ''], ['cfg', '⚙', '']],
+    romance: [['romance', '💗', 'Романтика'], ['rchem', '⚖', 'Химия'], ['rmachine', '💌', 'Машина'], ['rpult', '🎛', 'Пульт'], ['lib', '📚', ''], ['cfg', '⚙', '']],
+};
+/** Та же вкладка в другом крыле: химия ↔ химия, пульт ↔ пульт. */
+const TWIN = { passion: 'romance', chem: 'rchem', machine: 'rmachine', pult: 'rpult', romance: 'passion', rchem: 'chem', rmachine: 'machine', rpult: 'pult' };
 /** Чей профиль сейчас открыт: из этого чата (ui.who) или из «📚 Все профили» (ui.key). */
 function curP() { const d = S.get(); return ui.key && d.profiles[ui.key] ? d.profiles[ui.key] : (ui.who ? prof(ui.who) : null); }
 
@@ -246,19 +273,28 @@ export function render() {
     if (!app) return;
     const p = curP();
     const era = p ? eraLabel(p.key) : '';
-    app.querySelector('.bd-top').innerHTML = `<span class="bd-logo">🌹</span><b>Будуар</b>${era ? `<small class="bd-era">🕰 ${esc(era)}</small>` : ''}<span class="bd-sp"></span><button class="bd-x" data-bd="close" aria-label="Закрыть">✕</button>`;
-    const people = cast();
     if (ui.tab === 'common') ui.tab = 'pult';   // 0.2 «🌐 Общее» → Life → Правила сцены
-    const hidePeople = ['pult', 'cfg', 'lib'].includes(ui.tab);
+    if (ui.tab === 'tender') ui.tab = 'romance';
+    if (ROM_TABS.includes(ui.tab)) ui.wing = 'romance';
+    else if (!['lib', 'cfg'].includes(ui.tab)) ui.wing = 'passion';
+    const rom = ui.wing === 'romance';
+    app.classList.toggle('rom', rom);
+    app.querySelector('.bd-top').innerHTML = `<span class="bd-logo">${rom ? '💌' : '🌹'}</span><b>${rom ? 'Романтика' : 'Будуар'}</b>${era ? `<small class="bd-era">🕰 ${esc(era)}</small>` : ''}<span class="bd-sp"></span>
+        <span class="bd-wing"><button class="${rom ? '' : 'on'}" data-bd="wing" data-v="passion">🔥</button><button class="${rom ? 'on' : ''}" data-bd="wing" data-v="romance">💗</button></span><button class="bd-x" data-bd="close" aria-label="Закрыть">✕</button>`;
+    const people = cast();
+    const hidePeople = ['pult', 'rpult', 'cfg', 'lib'].includes(ui.tab);
     const lib = ui.key && p && !people.some(n => keyOf(n) === p.key) ? `<button class="bd-person on" data-bd="lib-back">${avatarOf(p)}<span>📚 ${esc(short(p.name))}</span></button>` : '';
     app.querySelector('.bd-people').innerHTML = hidePeople ? '' : lib + people.map(n => `<button class="bd-person${!lib && same(n, ui.who) ? ' on' : ''}" data-bd="who" data-v="${esc(n)}">${avatar(n)}<span>${esc(short(n))}${same(n, userName()) ? ' · ты' : ''}${arr(chat().mute).includes(keyOf(n)) ? ' 🔕' : ''}</span></button>`).join('');
-    app.querySelector('.bd-tabs').innerHTML = TABS.map(([id, ic, l]) => `<button class="bd-tab${ui.tab === id ? ' on' : ''}" data-bd="tab" data-v="${id}">${ic}${l ? ` ${l}` : ''}</button>`).join('');
+    app.querySelector('.bd-tabs').innerHTML = WINGS[ui.wing].map(([id, ic, l]) => `<button class="bd-tab${ui.tab === id ? ' on' : ''}" data-bd="tab" data-v="${id}">${ic}${l ? ` ${l}` : ''}</button>`).join('');
     const body = app.querySelector('.bd-body');
     const keep = body.scrollTop;
     let html = '';
     try {
         if (ui.tab === 'passion') html = p ? viewPassion(p) : empty();
-        else if (ui.tab === 'tender') html = p ? viewTender(p) : empty();
+        else if (ui.tab === 'romance') html = p ? RU.viewRomance(p) : empty();
+        else if (ui.tab === 'rchem') html = p ? RU.viewChem(p) : empty();
+        else if (ui.tab === 'rmachine') html = p ? RU.viewMachine(p) : empty();
+        else if (ui.tab === 'rpult') html = RU.rpultHtml(false);
         else if (ui.tab === 'chem') html = p ? viewChem(p) : empty();
         else if (ui.tab === 'machine') html = p ? viewMachine(p) : empty();
         else if (ui.tab === 'pult') html = pultHtml(false);
@@ -272,6 +308,8 @@ const empty = () => '<div class="bd-empty">В этом чате пока ник�
 const sec = (t, sub = '', help = '') => `<div class="bd-sec"><b>${t}${help ? ` ${helpBtn(help)}` : ''}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
 const chip = (on, act, attrs, label, cls = '') => `<button class="bd-chip${on ? ' on' : ''}${cls ? ` ${cls}` : ''}" data-bd="${act}" ${attrs}>${label}</button>`;
 const field = (path, v, label, ph) => `<label class="bd-f"><span>${esc(label)}</span><input class="bd-in" data-bd-in="${path}" value="${esc(v)}" placeholder="${esc(ph)}"></label>`;
+/** Поле основы романтики (p.romance.base). */
+const field2 = (path, v, label, ph) => `<label class="bd-f"><span>${esc(label)}</span><input class="bd-in" data-bd-rin="${path}" value="${esc(v)}" placeholder="${esc(ph)}"></label>`;
 const dots = (n, max = 5) => `<span class="bd-dots">${'●'.repeat(n)}<i>${'●'.repeat(max - n)}</i></span>`;
 const stLabel = (s) => (STATES.find(x => x[0] === s) || STATES[0]);
 
@@ -467,6 +505,8 @@ function repaintSheet() {
     else if (s?.kind === 'ava') avaSheet(true);
     else if (s?.kind === 'ccm') ccmSheet(ui.ccm, true);
     else if (s?.kind === 'prof') profSheet(s.key, true);
+    else if (s?.kind === 'rcard') RU.cardSheet(s.key, s.id, true);
+    else if (s?.kind === 'rlimit') RU.limitSheet(true);
 }
 function sheetSet(title, html, again) {
     if (again && ui.sheet) { const b = document.querySelector('#bd-app .bd-sheet-b'); if (b) { const y = b.scrollTop; b.innerHTML = html; b.scrollTop = y; return b; } }
@@ -566,8 +606,8 @@ function eraSheet() {
     const p = curP();
     const base = norm(p.key.split('@')[0]);
     const list = Object.values(S.get().profiles).filter(x => x.key !== p.key && norm(x.key.split('@')[0]) === base);
-    openSheet('🕰 Из другой эпохи', `<div class="bd-hint">Копия целиком: основа, фетиши, нежность, режимы. Ступени с людьми не копируются — в другой эпохе у них всё заново.</div>
-        ${list.map(x => `<button class="bd-lim" data-bd="copy-from" data-v="${esc(x.key)}"><b>${esc(eraLabel(x.key) || 'основная ролка')}</b><small>${x.kinks.length} фетишей · ${x.base.hard.length} границ</small></button>`).join('')}`);
+    openSheet('🕰 Из другой эпохи', `<div class="bd-hint">Копия целиком: основа, фетиши, романтика, вайбы. Ступени с людьми и высказанные мечты не копируются — в другой эпохе у них всё заново.</div>
+        ${list.map(x => `<button class="bd-lim" data-bd="copy-from" data-v="${esc(x.key)}"><b>${esc(eraLabel(x.key) || 'основная ролка')}</b><small>${x.kinks.length} фетишей · ${x.base.hard.length} границ · 💗 ${x.romance.cards.length}</small></button>`).join('')}`);
 }
 // ───────────── 🎛 Пульт сцены ─────────────
 
@@ -688,43 +728,9 @@ export function pultHtml(compact = false) {
     return `<div class="bd-pult${compact ? ' compact' : ''}">${out.join('')}</div>`;
 }
 
-/** Для трекера «💗 Близость» Life: жесты тех, кто в сцене, — тап: к месту в следующий ответ. */
-export function bondHtml() {
-    if (!A?.hasChat?.() || !S.isReady()) return '';
-    const st = chat().scene;
-    const rows = [];
-    for (const n of scenePeople(false)) {
-        const p = prof(n, false);
-        if (!p?.romance.gestures.length) continue;
-        rows.push(`<div class="bd-pult-p"><div class="bd-pult-n">${avatar(n, 'xs')}<b>${esc(short(n))}</b><small>его жесты — тап: к месту в следующий ответ</small></div><div class="bd-row wrap">${p.romance.gestures.map(g => chip(st.cueG.includes(g.id), 'g-cue', `data-id="${g.id}"`, esc(g.t), 'sm')).join('')}</div></div>`);
-    }
-    return rows.length ? `<div class="bd-pult compact"><div class="bd-pult-h"><span>🌹 Будуар — нежность</span></div>${rows.join('')}</div>` : '';
-}
-
-// ───────────── 💗 Нежность ─────────────
-
-function viewTender(p) {
-    const r = p.romance;
-    return `
-    <div class="bd-card">
-        ${sec('Языки любви', 'как он показывает любовь — 0…5')}
-        ${LANGS.map(([k, l]) => `<div class="bd-lang"><span>${esc(l)}</span><div class="bd-row">${[0, 1, 2, 3, 4, 5].map(n => chip(r.lang[k] === n, 'lang', `data-f="${k}" data-v="${n}"`, String(n), 'sm')).join('')}</div></div>`).join('')}
-    </div>
-    <div class="bd-card">
-        ${sec('Свои жесты', 'всплывают кубиком: в сценах близости — чаще, в обычных — мелочью')}
-        ${r.gestures.map(g => `<div class="bd-g"><div><b>${esc(g.t)}</b><small>${esc((WHERE.find(w => w[0] === g.where) || ['', ''])[1])} · 🎲 ${g.chance}% · ${dots(g.power)}</small></div><button data-bd="g-chance" data-id="${g.id}" title="чаще">＋</button><button data-bd="g-del" data-id="${g.id}">✕</button></div>`).join('') || '<div class="bd-hint">Пока нет.</div>'}
-        <div class="bd-add2"><input class="bd-in" data-bd-new="g" placeholder="его жест"><select class="bd-in" data-bd-new="g-where">${WHERE.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select><button class="bd-btn" data-bd="g-add">＋</button></div>
-        <details class="bd-more"><summary>Заготовки</summary><div class="bd-row wrap">${GESTURES.map(([t, w]) => chip(r.gestures.some(g => norm(g.t) === norm(t)), 'g-pick', `data-v="${esc(t)}" data-w="${w}"`, esc(t), 'sm')).join('')}</div></details>
-        <div class="bd-actions"><button class="bd-btn" data-bd="romance-collect">${ui.busy.has('romance') ? '⏳ Собираю…' : '✨ Собрать, как он любит'}</button></div>
-    </div>
-    <div class="bd-card">
-        ${sec('Растапливает')}
-        ${lines(r.melts, 'melt')}
-        ${sec('Ранит — не делать', 'эмоциональные границы: уходят модели в сценах близости')}
-        ${lines(r.hurts, 'hurt')}
-    </div>`;
-}
-const lines = (list, kind) => `${list.map(x => `<div class="bd-ex"><span>${esc(x.t)}</span><button data-bd="line-del" data-k="${kind}" data-id="${x.id}">✕</button></div>`).join('')}<div class="bd-add2"><input class="bd-in" data-bd-new="${kind}" placeholder="${kind === 'melt' ? 'что растапливает' : 'что ранит'}"><button class="bd-btn" data-bd="line-add" data-k="${kind}">＋</button></div>`;
+/** Life до 1.5 зовёт это в листе «💗» — теперь там пульт романтики (rui.js). */
+export const bondHtml = () => RU.rpultHtml(true);
+export const rpultHtml = (compact = false) => RU.rpultHtml(compact);
 
 // ───────────── ⚖ Химия ─────────────
 
@@ -828,10 +834,10 @@ function libCard(p, here) {
     const tags = p.tags.map(tagById).filter(Boolean);
     const q = norm([p.name, eraLabel(p.key), ...tags.map(t => t.name)].join(' '));
     const hide = ui.libQ && !norm(ui.libQ).split(' ').every(w => q.includes(w));
-    return `<div class="bd-libc" data-q="${esc(q)}"${hide ? ' hidden' : ''}><button class="bd-libc-m" data-bd="lib-open" data-key="${esc(p.key)}">${avatarOf(p)}<span class="bd-libc-t"><b>${esc(p.name)}</b><small>${eraLabel(p.key) ? `🕰 ${esc(eraLabel(p.key))}` : 'основная ролка'}${here ? ' · <i>в этом чате</i>' : ''}</small><small>✅ ${n('yes')} · 🤔 ${n('maybe')} · ✨ ${n('fantasy')} · ⛔ ${p.base.hard.length} · 💗 ${p.romance.gestures.length}${p.max !== null ? ` · за ответ ${p.max}` : ''}</small>${tags.length ? `<span class="bd-row wrap">${tags.map(tagPill).join('')}</span>` : ''}</span></button><button class="bd-x sm" data-bd="lib-more" data-key="${esc(p.key)}" aria-label="Ещё">⋯</button></div>`;
+    return `<div class="bd-libc" data-q="${esc(q)}"${hide ? ' hidden' : ''}><button class="bd-libc-m" data-bd="lib-open" data-key="${esc(p.key)}">${avatarOf(p)}<span class="bd-libc-t"><b>${esc(p.name)}</b><small>${eraLabel(p.key) ? `🕰 ${esc(eraLabel(p.key))}` : 'основная ролка'}${here ? ' · <i>в этом чате</i>' : ''}</small><small>✅ ${n('yes')} · 🤔 ${n('maybe')} · ✨ ${n('fantasy')} · ⛔ ${p.base.hard.length} · 💗 ${p.romance.cards.length}${p.max !== null ? ` · за ответ ${p.max}` : ''}</small>${tags.length ? `<span class="bd-row wrap">${tags.map(tagPill).join('')}</span>` : ''}</span></button><button class="bd-x sm" data-bd="lib-more" data-key="${esc(p.key)}" aria-label="Ещё">⋯</button></div>`;
 }
 function filesCard() {
-    return `<div class="bd-card">${sec('Копия файлом', 'всё целиком: профили, вайбы, теги, фантазии')}
+    return `<div class="bd-card">${sec('Копия файлом', 'всё целиком: профили (страсть и романтика), вайбы, теги, фантазии и мечты')}
         <div class="bd-actions"><button class="bd-btn" data-bd="all-export">⬇ Скачать всё</button><button class="bd-btn" data-bd="all-import">⬆ Загрузить и слить</button><button class="bd-btn danger" data-bd="all-replace">Заменить всё из файла</button></div>
         <div class="bd-hint">«Слить» — новое добавится, своё не тронется. «Заменить» — сначала кладу на сервер копию нынешнего (<code>${esc(cfg().file.replace(/\.json$/, ''))}.before-import.json</code>), потом заменяю.</div></div>`;
 }
@@ -906,7 +912,7 @@ function viewCfg() {
     const profs = AI.profiles();
     const opt = (v, cur, t) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(t)}</option>`;
     const tog = (k, l, sub = '') => `<label class="bd-check"><input type="checkbox" data-bd-cfg="${k}" ${s[k] ? 'checked' : ''}> ${l}${sub ? ` <small>${sub}</small>` : ''}</label>`;
-    const rng = (k, l, min, max, step) => `<label class="bd-l">${l} <b data-bd-out="cfg-${k}">${s[k]}${k.endsWith('Chance') ? '%' : ''}</b></label><input type="range" min="${min}" max="${max}" step="${step}" value="${s[k]}" data-bd-cfg="${k}">`;
+    const rng = (k, l, min, max, step) => `<label class="bd-l">${l} <b data-bd-out="cfg-${k}">${s[k]}${k.endsWith('Chance') || k === 'romDay' ? '%' : ''}</b></label><input type="range" min="${min}" max="${max}" step="${step}" value="${s[k]}" data-bd-cfg="${k}">`;
     let fmOn = false;
     try { fmOn = !!document.getElementById('fm-ext-settings') || !!document.getElementById('fm-mini-btn'); } catch { /* */ }
     let ccmOn = false;
@@ -927,12 +933,22 @@ function viewCfg() {
         ${tog('trig', 'Триггеры → границы')}
         ${tog('outside', 'Намёки вне постели')}
         ${rng('outsideChance', 'Шанс намёка', 0, 60, 5)}
-        ${rng('gestureChance', 'Шанс мелочи нежности', 0, 60, 2)}
         ${tog('wishes', 'Тайные желания всплывают')}
         ${rng('wishChance', 'Шанс', 0, 30, 1)}
         ${rng('focusMax', 'Фетишей на человека за ответ (общий лимит)', 1, 5, 1)}
         <label class="bd-l">Если выпало больше лимита</label>
         <select class="bd-in" data-bd-cfg="pickBy">${opt('power', s.pickBy, 'сильные первыми')}${opt('fair', s.pickBy, 'честно поровну — сила не влияет')}</select>
+    </div>
+    <div class="bd-card">
+        ${sec('💗 Романтика', 'основа, карточки, ступени, сторож — по моментам Life', 'rcards')}
+        ${tog('romOn', 'Романтика уходит модели', 'выкл — ни основы, ни карточек, ни границ романтики')}
+        ${rng('romMax', 'Карточек на человека за ответ (в «своих» моментах)', 1, 4, 1)}
+        ${rng('romDay', 'Между делом: от шанса карточки остаётся, %', 0, 100, 5)}
+        ${tog('romGuard', '⚠ Сторож «никогда» романтики', 'Летописец + слова: крик на неё, сюсюканье, «слова-никогда» в кавычках')}
+        ${tog('romWishes', 'Тайные мечты о двоих всплывают')}
+        ${rng('romWishChance', 'Шанс', 0, 30, 1)}
+        <label class="bd-l">Кто пишет романтику <small>машина, сбор по карточке, «как у него»</small></label>
+        <select class="bd-in" data-bd-cfg="romBy">${opt('deep', s.romBy, 'умная модель Life')}${opt('18', s.romBy, 'Грок (профиль «Модель 18+»)')}</select>
     </div>
     <div class="bd-card">
         ${sec('🎭 Вайбы', 'флирт, искра, свои — горят по Life', 'modes')}
@@ -956,7 +972,7 @@ export async function fromLine(i, line, sent = '', who = '') {
     const t = txt(line);
     if (!t) { toast('info', 'Пустой абзац'); return; }
     const was = isOpen();
-    await open(ui.tab === 'tender' ? 'tender' : 'passion', who);
+    await open(ui.wing === 'romance' ? 'romance' : 'passion', who);
     if (!isOpen()) return;
     ui.line = { i: num(i, 0), line: t, sent: txt(sent), who: ui.who, only: false, solo: !was };
     lineSheet();
@@ -970,19 +986,23 @@ function lineSheet(again = false) {
     const score = (k) => similar(t, `${k.name} ${k.text} ${catKink(k.k)?.d || ''} ${k.ex.join(' ')}`);
     const kinks = p.kinks.filter(k => k.state !== 'no').map(k => ({ k, s: score(k) })).sort((a, b) => b.s - a.s);
     const near = new Set(kinks.filter(x => x.s >= 0.06).slice(0, 3).map(x => x.k.id));
-    const gest = arr(p.romance?.gestures);
+    const rcs = RU.lineCards(p, t);
+    const rnear = new Set(rcs.filter(x => x.s >= 0.06).slice(0, 3).map(x => x.k.id));
     const people = cast();
+    const romFirst = ui.wing === 'romance';
     ui.sheet = { kind: 'line' };
+    const rblock = rcs.length ? `<label class="bd-l">К романтике${rnear.size ? ' <small>⭐ — похоже по словам</small>' : ''}</label><div class="bd-ln-list">${rcs.map(({ k }) => `<button class="bd-ln rom${rnear.has(k.id) ? ' near' : ''}" data-bd="ln-g" data-id="${esc(k.id)}"><span>${rnear.has(k.id) ? '⭐ ' : '💗 '}${esc(str(k.name, 70))}</span><small>${(RSTATES.find(x => x[0] === k.state) || RSTATES[0])[2]} · ${k.ex.length ? `${k.ex.length} обр.` : 'без образцов'}</small></button>`).join('')}</div>` : '';
     const html = `
-        <div class="bd-hint">Пост #${L.i} — образцом «как это звучит у ${esc(short(p.name))}». Модели уходит один из образцов, когда фетиш выпал на кубике (до ~420 знаков, по концу фразы). Подрежь, если длинно.</div>
+        <div class="bd-hint">Пост #${L.i} — образцом «как это звучит у ${esc(short(p.name))}». Модели уходит один из образцов, когда фетиш или карточка романтики выпали на кубике (до ~420 знаков, по концу фразы). Подрежь, если длинно.</div>
         <textarea class="bd-in" rows="5" data-bd-new="line-t">${esc(t)}</textarea>
         ${L.sent && L.sent !== L.line ? `<div class="bd-row">${chip(L.only, 'ln-only', '', L.only ? '✓ только фраза под пальцем' : 'только фраза под пальцем', 'sm')}</div>` : ''}
         ${people.length > 1 ? `<label class="bd-l">Чей образец</label><div class="bd-row wrap">${people.map(n => chip(same(n, L.who), 'ln-who', `data-v="${esc(n)}"`, `${avatar(n, 'xs')} ${esc(short(n))}`, 'sm')).join('')}</div>` : ''}
+        ${romFirst ? rblock : ''}
         <label class="bd-l">К фетишу${near.size ? ' <small>⭐ — похоже по словам</small>' : ''}</label>
         ${kinks.length ? `<div class="bd-ln-list">${kinks.map(({ k }) => `<button class="bd-ln${near.has(k.id) ? ' near' : ''}" data-bd="ln-k" data-id="${esc(k.id)}"><span>${near.has(k.id) ? '⭐ ' : ''}${esc(k.name)}</span><small>${stLabel(k.state)[2]} · ${k.ex.length ? `${k.ex.length} обр.` : 'без образцов'}</small></button>`).join('')}</div>` : '<div class="bd-hint">Фетишей пока нет — заведи новый ниже.</div>'}
-        ${gest.length ? `<label class="bd-l">К жесту нежности</label><div class="bd-ln-list">${gest.map(g => `<button class="bd-ln" data-bd="ln-g" data-id="${esc(g.id)}"><span>💗 ${esc(str(g.t, 70))}</span><small>${g.ex.length ? `${g.ex.length} обр.` : 'без образцов'}</small></button>`).join('')}</div>` : ''}
+        ${romFirst ? '' : rblock}
         <label class="bd-l">Или новое</label>
-        <div class="bd-add2"><input class="bd-in" data-bd-new="line-name" placeholder="как назвать: фетиш или жест"><button class="bd-btn" data-bd="ln-new">＋ фетиш</button><button class="bd-btn" data-bd="ln-newg">＋ жест</button></div>`;
+        <div class="bd-add2"><input class="bd-in" data-bd-new="line-name" placeholder="как назвать: фетиш или романтика"><button class="bd-btn" data-bd="ln-new">＋ фетиш</button><button class="bd-btn" data-bd="ln-newg">＋ 💗 романтика</button></div>`;
     if (again) { const b = document.querySelector('#bd-app .bd-sheet-b'); if (b) { const typed = b.querySelector('[data-bd-new="line-name"]')?.value || ''; b.innerHTML = html; if (typed) b.querySelector('[data-bd-new="line-name"]').value = typed; return; } }
     openSheet('⭐ Образец из поста', html);
 }
@@ -1009,9 +1029,9 @@ export function paint(el, id) {
     const live = list.filter(x => !x.done);
     const open = ui.open.has(id);
     const html = !open
-        ? `<div class="bd-guard"><button class="bd-guard-chip" data-bd="gd-open" data-mes="${id}">⚠ <b>граница:</b> ${live.map(x => `${esc(x.lim)} — ${esc(short(x.who))}`).join(' · ')}</button></div>`
-        : `<div class="bd-guard open"><div class="bd-guard-h"><b>⚠ Нарушена граница</b><button data-bd="gd-open" data-mes="${id}">свернуть</button></div>
-            ${list.map(x => `<div class="bd-guard-i${x.done ? ' done' : ''}"><div><b>${esc(x.lim)}</b> — граница ${esc(short(x.who))}${x.src === 're' ? ' <small>(по словам)</small>' : ''}</div><q>${esc(x.q)}</q>
+        ? `<div class="bd-guard${live.every(x => x.kind === 'rom') ? ' rom' : ''}"><button class="bd-guard-chip" data-bd="gd-open" data-mes="${id}">⚠ <b>${live.every(x => x.kind === 'rom') ? 'никогда:' : 'граница:'}</b> ${live.map(x => `${esc(x.lim)} — ${esc(short(x.who))}`).join(' · ')}</button></div>`
+        : `<div class="bd-guard open${list.every(x => x.kind === 'rom') ? ' rom' : ''}"><div class="bd-guard-h"><b>${list.every(x => x.kind === 'rom') ? '⚠ Нарушено «никогда»' : '⚠ Нарушена граница'}</b><button data-bd="gd-open" data-mes="${id}">свернуть</button></div>
+            ${list.map(x => `<div class="bd-guard-i${x.done ? ' done' : ''}"><div><b>${esc(x.lim)}</b> — ${x.kind === 'rom' ? '💗 никогда' : 'граница'} ${esc(short(x.who))}${x.src === 're' ? ' <small>(по словам)</small>' : ''}</div><q>${esc(x.q)}</q>
             <div class="bd-row">${x.done ? '<span>✓ переписано</span>' : ui.busy.has(`g:${id}:${x.n}`) ? '<span>переписываю…</span>' : `<button class="bd-btn primary" data-bd="gd-fix" data-mes="${id}" data-n="${x.n}">Переписать без этого</button><button class="bd-btn ghost" data-bd="gd-no" data-mes="${id}" data-n="${x.n}">Не нарушение</button>`}</div></div>`).join('')}</div>`;
     const sig = String(html.length) + live.length;
     if (old && old.dataset.sig === sig) return;
@@ -1145,10 +1165,10 @@ async function handle(act, el, root) {
                 k.ex = C.addEx(k.ex, t);
                 lineDone(`⭐ образец к «${esc(k.name)}» — ${esc(short(p.name))}`);
             } else {
-                const g = arr(p.romance?.gestures).find(x => x.id === id);
-                if (!g) return;
-                g.ex = C.addEx(g.ex, t);
-                lineDone(`💗 образец к жесту «${esc(str(g.t, 40))}» — ${esc(short(p.name))}`);
+                const k = p.romance.cards.find(x => x.id === id);
+                if (!k) return;
+                k.ex = C.addEx(k.ex, t);
+                lineDone(`💗 образец к «${esc(str(k.name, 40))}» — ${esc(short(p.name))}`);
             }
             return;
         }
@@ -1157,13 +1177,19 @@ async function handle(act, el, root) {
             if (!L) return;
             const t = val('[data-bd-new="line-t"]', root);
             const name = val('[data-bd-new="line-name"]', root);
-            if (!name) { toast('info', 'Назови — как этот фетиш или жест зовётся'); return; }
+            if (!name) { toast('info', 'Назови — как этот фетиш или карточка романтики зовётся'); return; }
             const p = prof(L.who);
             if (act === 'ln-newg') {
-                const g = C.fixGesture({ t: name, ex: t ? [t] : [] });
-                if (!g) return;
-                p.romance.gestures.push(g);
-                lineDone(`💗 новый жест «${esc(str(g.t, 40))}» — ${esc(short(p.name))}`);
+                const k = R.rAddCustom(p, str(name, 60), { ex: t ? [t] : [], src: 'post', chance: 40 });
+                if (!k) return;
+                ui.line = null;
+                ui.who = p.name;
+                ui.key = '';
+                ui.tab = 'romance';
+                ui.wing = 'romance';
+                changed();
+                toast('success', `⭐ новая карточка романтики «${esc(k.name)}» — настрой силу, кубик и когда`, '💌 Романтика');
+                RU.cardSheet(p.key, k.id);
                 return;
             }
             const k = C.fixKink({ name: str(name, 60), state: 'yes', power: 3, chance: 40, ex: t ? [t] : [], src: 'post' });
@@ -1179,6 +1205,15 @@ async function handle(act, el, root) {
             return;
         }
         case 'tab': ui.tab = el.dataset.v; render(); return;
+        case 'wing': {
+            const w = el.dataset.v === 'romance' ? 'romance' : 'passion';
+            if (ui.wing === w) return;
+            ui.wing = w;
+            ui.tab = ['lib', 'cfg'].includes(ui.tab) ? ui.tab : (TWIN[ui.tab] || (w === 'romance' ? 'romance' : 'passion'));
+            closeSheet();
+            render();
+            return;
+        }
         case 'who': ui.who = el.dataset.v; ui.key = ''; ui.mach.cards = []; render(); return;
         case 'lib-back': ui.tab = 'lib'; render(); return;
         case 'filter': ui.filter = el.dataset.v; render(); return;
@@ -1317,7 +1352,7 @@ async function handle(act, el, root) {
             const key = el.dataset.key;
             const hit = cast().find(n => keyOf(n) === key);
             if (hit) { ui.who = hit; ui.key = ''; } else ui.key = key;
-            ui.tab = 'passion';
+            ui.tab = ui.wing === 'romance' ? 'romance' : 'passion';
             closeSheet();
             render();
             return;
@@ -1355,7 +1390,7 @@ async function handle(act, el, root) {
             if (!d.profiles[to.key]) d.profiles[to.key] = C.newProfile(to.key, to.name);
             ui.key = cast().some(x => keyOf(x) === to.key) ? '' : to.key;
             if (!ui.key) ui.who = to.name;
-            ui.tab = 'passion';
+            ui.tab = ui.wing === 'romance' ? 'romance' : 'passion';
             changed();
             return;
         }
@@ -1366,6 +1401,7 @@ async function handle(act, el, root) {
             const t = C.addTag(d, n);
             if (!t) return;
             if (el.dataset.for === 'k') { const { k } = kinkOfSheet(); if (k && !k.tags.includes(t.id)) k.tags.push(t.id); }
+            else if (el.dataset.for === 'r') { const s0 = ui.sheet; const k = s0?.kind === 'rcard' ? d.profiles[s0.key]?.romance.cards.find(x => x.id === s0.id) : null; if (k && !k.tags.includes(t.id)) k.tags.push(t.id); }
             else { const p = cur(); if (p && !p.tags.includes(t.id)) p.tags.push(t.id); }
             changed(false);
             repaintSheet();
@@ -1456,13 +1492,8 @@ async function handle(act, el, root) {
             toast('success', `Life → Правила сцены: из Character Chemistry — ${n}${n ? ' (всегда, шанс как был)' : ' — всё это там уже есть'}`);
             return;
         }
-        // нежность, химия, машина
+        // языки любви, растапливает/ранит (крыло романтики), химия, машина
         case 'lang': cur().romance.lang[el.dataset.f] = clamp(num(el.dataset.v, 0), 0, 5); changed(); return;
-        case 'g-add': { const t = val('[data-bd-new="g"]', root); if (!t) return; cur().romance.gestures.push({ id: `g${Date.now().toString(36)}`, t, power: 3, chance: 40, where: val('[data-bd-new="g-where"]', root) || 'any', ex: [] }); changed(); return; }
-        case 'g-pick': { const p = cur(); const t = el.dataset.v; const has = p.romance.gestures.find(g => norm(g.t) === norm(t)); if (has) p.romance.gestures = p.romance.gestures.filter(g => g !== has); else p.romance.gestures.push({ id: `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`, t, power: 3, chance: 40, where: el.dataset.w || 'any', ex: [] }); changed(); return; }
-        case 'g-del': { const p = cur(); p.romance.gestures = p.romance.gestures.filter(g => g.id !== id); changed(); return; }
-        case 'g-chance': { const g = cur().romance.gestures.find(x => x.id === id); if (g) { g.chance = g.chance >= 90 ? 20 : g.chance + 20; g.power = clamp(g.power + (g.chance >= 80 ? 1 : 0), 1, 5); } changed(); return; }
-        case 'romance-collect': await romanceCollect(); return;
         case 'line-add': { const k = el.dataset.k; const t = val(`[data-bd-new="${k}"]`, root); if (!t) return; cur().romance[k === 'melt' ? 'melts' : 'hurts'].push({ id: `l${Date.now().toString(36)}`, t }); changed(); return; }
         case 'line-del': { const k = el.dataset.k === 'melt' ? 'melts' : 'hurts'; const p = cur(); p.romance[k] = p.romance[k].filter(x => x.id !== id); changed(); return; }
         case 'chem-b': ui.chemB = el.dataset.v; render(); return;
@@ -1487,7 +1518,6 @@ async function handle(act, el, root) {
         case 'p-first': { const st = chat().scene; st.first = st.first?.kid === id ? null : { key: el.dataset.key, kid: id }; saveChat(); changed(); toast('info', st.first ? 'Следующий ответ — впервые: бережно, с вопросами' : 'Снято'); return; }
         case 'p-cue': { const st = chat().scene; st.cue = st.cue.includes(id) ? st.cue.filter(x => x !== id) : [...st.cue, id]; saveChat(); changed(); return; }
         case 'p-reset': { const s = chat(); s.scene = {}; chat(); saveChat(); changed(); toast('info', 'Сцена сброшена: фокусы, «сегодня нет», впервые (вайбы ведёт Life)'); return; }
-        case 'g-cue': { const st = chat().scene; st.cueG = st.cueG.includes(id) ? st.cueG.filter(x => x !== id) : [...st.cueG, id]; saveChat(); changed(); return; }
         case 'f-add': { const t = val('[data-bd-new="f-t"]', root); if (!t) return; d.fantasies.push({ id: `f${Date.now().toString(36)}`, t, who: [], where: val('[data-bd-new="f-w"]', root), done: false }); changed(); return; }
         case 'f-del': d.fantasies = d.fantasies.filter(f => f.id !== id); changed(); return;
         case 'f-done': { const f = d.fantasies.find(x => x.id === id); if (f) f.done = true; changed(); return; }
@@ -1495,19 +1525,20 @@ async function handle(act, el, root) {
         case 'gd-open': { const i = num(el.dataset.mes, -1); if (ui.open.has(i)) ui.open.delete(i); else ui.open.add(i); paintAll(); return; }
         case 'gd-no': { const g = guardOf(num(el.dataset.mes, -1)); const x = g?.list?.[num(el.dataset.n, 0)]; if (x) { x.off = true; saveChat(); } paintAll(); return; }
         case 'gd-fix': await guardFix(num(el.dataset.mes, -1), num(el.dataset.n, 0)); return;
-        default: return;
+        default: if (act.startsWith('r-')) await RU.handle(act, el, root); return;
     }
 }
 
 /** Поиск на месте — без перерисовки (на айфоне клавиатура не прыгает). */
 function filterNow(scope, q) {
     const words = norm(q).split(' ').filter(Boolean);
-    const root = scope === 'cat' ? document.querySelector('#bd-app .bd-sheet-b') : document.querySelector('#bd-app .bd-body');
+    const inSheet = scope === 'cat' || scope === 'rcat';
+    const root = inSheet ? document.querySelector('#bd-app .bd-sheet-b') : document.querySelector('#bd-app .bd-body');
     if (!root) return;
-    const sel = scope === 'kinks' ? '.bd-k[data-q]' : scope === 'lib' ? '.bd-libc[data-q]' : '[data-q]';
+    const sel = scope === 'kinks' || scope === 'rcards' ? '.bd-k[data-q]' : scope === 'lib' ? '.bd-libc[data-q]' : '[data-q]';
     let shown = 0;
     root.querySelectorAll(sel).forEach(x => { const hit = words.every(w => (x.dataset.q || '').includes(w)); x.hidden = !hit; if (hit) shown++; });
-    if (scope === 'cat') root.querySelectorAll('.bd-catg').forEach(g => { g.hidden = !g.querySelector('[data-q]:not([hidden])'); });
+    if (inSheet) root.querySelectorAll('.bd-catg').forEach(g => { g.hidden = !g.querySelector('[data-q]:not([hidden])'); });
     const none = root.querySelector('.bd-q-none');
     if (none) none.hidden = !words.length || shown > 0;
 }
@@ -1528,9 +1559,20 @@ export function onInput(ev) {
             }
         }
         if (scope === 'lib') ui.libQ = el.value;
+        if (scope === 'rcards') {
+            ui.rq = el.value;
+            if (ui.rq && document.querySelector('#bd-app [data-bd="r-more"]')) {
+                ui.rAll = true;
+                const pos = el.selectionStart;
+                render();
+                const n = document.querySelector('#bd-app [data-bd-q="rcards"]');
+                if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch { /* */ } }
+            }
+        }
         filterNow(scope, el.value);
         return;
     }
+    if (RU.onInput(el)) return;
     if (el.dataset.bdK && el.type === 'range') {
         const out = el.closest('.bd-sheet')?.querySelector(`[data-bd-out="${el.dataset.bdK}"]`);
         if (out) out.textContent = el.dataset.bdK === 'trust' ? (Number(el.value) ? `≥ ${el.value}` : 'нет') : `${el.value}%`;
@@ -1543,6 +1585,7 @@ export function onInput(ev) {
 export function onChange(ev) {
     const el = ev.target;
     const d = S.get();
+    if (RU.onChange(el)) return;
     if (el.dataset.bdIn) {
         const p = cur();
         const path = el.dataset.bdIn.split('.');
@@ -1643,20 +1686,6 @@ async function collect() {
     } finally { ui.busy.delete('collect'); render(); }
 }
 
-async function romanceCollect() {
-    if (ui.busy.has('romance')) return;
-    const p = cur();
-    ui.busy.add('romance');
-    render();
-    try {
-        const about = await AI.aboutOf(A, p.name, { intim: false, max: 7000 });
-        const j = await AI.askSmart(A, C.romanceMessages({ who: p.name, about, partner: partnerFor(p.name), p }), 2400, cfg(), { what: 'как он любит', check: (x) => x && (x.gestures || x.lang) }, 'deep');
-        const n = C.applyRomance(p, j);
-        toast('success', `${esc(short(p.name))}: нежности — ${n}`);
-        changed();
-    } finally { ui.busy.delete('romance'); render(); }
-}
-
 async function machine() {
     const m = ui.mach;
     if (m.busy) return;
@@ -1684,8 +1713,15 @@ async function guardFix(i, n) {
     paintAll();
     try {
         const p = Object.values(S.get().profiles).find(y => same(y.name, x.who));
-        const st = p ? styleById(p.base.style) : null;
-        await A.fix.quote(i, x.q, `Здесь нарушена граница «${x.lim}» — этого в их постели не бывает. Перепиши абзац без этого: замени на допустимое${st?.d ? ` (${st.d})` : ''}, сохрани остальное — темп, чувства, реплики, разметку.`, x.who);
+        if (x.kind === 'rom') {
+            const rs = p ? R.RSTYLES.find(z => z.id === p.romance.base.style) : null;
+            const lim = p?.romance.base.hard.find(h => h.id === x.hid);
+            const d0 = lim ? (rlimitById(lim.k)?.d || lim.t) : '';
+            await A.fix.quote(i, x.q, `Здесь нарушено «никогда» в том, как ${short(x.who)} с ней обращается: «${x.lim}»${d0 ? ` — ${d0}` : ''}. Перепиши абзац без этого: то же чувство — по-другому, в его характере${rs?.d ? ` (${rs.d})` : ''}; сохрани остальное — события, реплики по смыслу, разметку.`, x.who);
+        } else {
+            const st = p ? styleById(p.base.style) : null;
+            await A.fix.quote(i, x.q, `Здесь нарушена граница «${x.lim}» — этого в их постели не бывает. Перепиши абзац без этого: замени на допустимое${st?.d ? ` (${st.d})` : ''}, сохрани остальное — темп, чувства, реплики, разметку.`, x.who);
+        }
         x.done = true;
         saveChat();
         toast('success', 'Переписано');
@@ -1693,3 +1729,12 @@ async function guardFix(i, n) {
         toast('warning', esc(String(e?.message || e)));
     } finally { ui.busy.delete(key); paintAll(); }
 }
+
+// 0.4 — крылу романтики (rui.js) — помощники и состояние панели
+RU.init({
+    ui, api: () => A, cfg, ctx, S, AI, C,
+    chip, sec, field2, dots, helpBtn, avatar, avatarOf, eraLabel, tagById, tagPill, tagChip,
+    cur: () => curP(), prof, cast, same, canon, userName, keyOf, partnerFor, scenePeople, chat, saveChat,
+    open, openSheet, closeSheet, sheetSet, repaintSheet, render, renderSoon, toast,
+    changed: (repaint = true) => changed(repaint), val: (sel, root = document) => val(sel, root),
+});

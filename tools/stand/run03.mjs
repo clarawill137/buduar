@@ -97,7 +97,8 @@ await pg.waitForTimeout(700);
 await P("(() => { U.prof('Hedy Barlow'); const p = U.prof('Bucky Barnes'); C.applyPreset(p, 'gentle'); C.addFromCatalog(p, 'tease', { chance: 100 }); C.addFromCatalog(p, 'praise', { chance: 100 }); C.addFromCatalog(p, 'whisper', { chance: 30, state: 'fantasy' }); S.save(true); U.render(); return true; })()");
 await pg.waitForTimeout(200);
 const tabs = await pg.$$eval('.bd-tab', els => els.map(e => e.innerText.trim()));
-ok(tabs.length === 7 && !tabs.some(t => /Общее/.test(t)) && tabs.includes('📚'), `вкладки: ${tabs.join(' · ')} — «🌐 Общее» ушло в Life`);
+// 0.4: «💗 Нежность» выросла в своё крыло (переключатель 🔥/💗) — у страсти шесть вкладок
+ok(tabs.length === 6 && !tabs.some(t => /Общее|Нежность/.test(t)) && tabs.includes('📚'), `вкладки: ${tabs.join(' · ')} — «🌐 Общее» ушло в Life, 💗 — своим крылом`);
 
 // ── профиль: лимит, тег, 🔕
 await tap('[data-bd="prof-tog"]');

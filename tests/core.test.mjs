@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../core.js';
+import * as RC from '../rcore.js';
 import { KINKS, LIMITS, FM_MAP, catKink } from '../catalog.js';
 
 const seq = (...xs) => { let i = 0; return () => xs[Math.min(i++, xs.length - 1)]; };
@@ -86,12 +87,13 @@ test('заметка: основа, фетиши, впервые, границы
     const f = C.addFromCatalog(b, 'blindfold', { state: 'fantasy' });
     const first = C.buildPrompt({ people, mood: { intimOn: true }, heat: { live: true, phase: 'fore' }, scene: { first: { key: b.key, kid: f.id } }, rng: () => 0.99, settings: {} });
     assert.match(first.life, /впервые у Bucky и Hedy: Повязка на глаза/);
-    b.romance.gestures.push({ id: 'g1', t: 'греет её руки своими', power: 3, chance: 100, where: 'any', ex: [] });
-    const calm = C.buildPrompt({ people, mood: {}, heat: null, scene: {}, rng: () => 0, settings: { outsideChance: 100, gestureChance: 100 } });
-    assert.match(calm.life, /мелочь нежности к месту \(кубик\): Bucky — греет её руки своими/);
+    // 0.4: как он любит вне постели (жесты, языки, растапливает) — это романтика (rcore.buildRomance), страсть о ней молчит
+    b.romance.cards.push(RC.fixRCard({ name: 'греет её руки своими', chance: 100 }));
+    const calm = C.buildPrompt({ people, mood: {}, heat: null, scene: {}, rng: () => 0, settings: { outsideChance: 0 } });
+    assert.doesNotMatch(calm.life, /греет её руки|мелочь нежности/);
     assert.equal(calm.end, '', 'вне постели границы не шлём');
     const bond = C.buildPrompt({ people, mood: { bondOn: true }, heat: null, scene: {}, rng: () => 0, settings: {} });
-    assert.match(bond.life, /как любит Bucky/);
+    assert.doesNotMatch(bond.life, /как любит Bucky|вне постели, намёком/);
 });
 
 test('колпак: авто «жёстко» при «Бережно» → нежно; ручной — как есть; мягкая граница снята её просьбой', () => {

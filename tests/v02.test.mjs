@@ -11,7 +11,7 @@ const D = () => C.fixData({});
 test('данные 0.1/0.2 → 0.3: заводские вайбы по Life, у фетишей — в игре, без вайбов; старый свой режим — на Life по словам', () => {
     const old = { v: 1, profiles: { 'Bucky Barnes': { name: 'Bucky Barnes', kinks: [{ k: 'praise', name: 'Похвала' }] } }, fantasies: [] };
     const d = C.fixData(old);
-    assert.equal(d.v, 3);
+    assert.equal(d.v, 4);
     assert.deepEqual(d.modes.map(m => m.id), ['flirt', 'spark']);
     assert.ok(d.modes.every(m => m.factory && Array.isArray(m.life) && !('cond' in m) && !('auto' in m)));
     assert.deepEqual(d.modes[0].life, ['st:playful', 'beh:flirt', 'beh:tease']);
@@ -142,7 +142,7 @@ test('Летописец: у Будуара больше нет своего в�
     assert.doesNotMatch(C.GUARD_RULE, /mode/);
     const b = mk('Bucky Barnes');
     const g = C.guardApply({ post: 'Он улыбнулся.', j: { bd: { mode: { Bucky: 'flirt' } } }, people: [{ name: 'Bucky Barnes', p: b }] });
-    assert.deepEqual(Object.keys(g).sort(), ['broke', 'seen', 'voiced']);
+    assert.deepEqual(Object.keys(g).sort(), ['broke', 'rseen', 'rvoiced', 'seen', 'voiced']);
     // настройки 0.2, которых больше нет, убираются
     const s = C.cfgFix({ modesAuto: false, commonOn: true, commonMax: 3, indMode: true, indRolls: true, fab: true, fabPos: { mobile: { x: 1, y: 1 } } });
     for (const k of ['modesAuto', 'commonOn', 'commonMax', 'indMode', 'indRolls', 'fab', 'fabPos']) assert.ok(!(k in s), k);

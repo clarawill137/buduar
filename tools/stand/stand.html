@@ -42,6 +42,14 @@ const ROUTES = [
   ['собери его профиль близости', () => ({ base: { style: 'tender', hard: ['choke', 'restrain'], soft: [{ t: 'Жёстче', cond: 'только если она сама попросит' }], words: { call: '«куколка»', never: '«детка»', lang: 'бруклинский сленг, по-русски шёпотом' }, libido: { lvl: 4 }, after: 'держать её и молчать', bodyNote: 'металлическая рука слева — осторожно' }, kinks: [{ k: 'praise', state: 'yes', power: 3, chance: 60, role: 'gives', text: 'Хвалит коротко, хрипло, по-бруклински.' }, { k: 'hands', state: 'yes', power: 3, chance: 50 }, { k: 'arm', state: 'maybe', power: 2, chance: 30 }], romance: { lang: { service: 5, touch: 4 }, gestures: [{ t: 'греет её руки своей живой рукой', where: 'any' }], hurts: ['шутки про её смерть'] }, wishes: [{ t: 'хочет, чтобы она однажды повела сама', hidden: true }] })],
   ['Опиши, как этот фетиш выглядит', () => ({ text: 'Он хвалит её тихо и коротко, будто боится спугнуть: «Вот так, куколка».', ex: ['«Вот так. Умница».', 'Он выдохнул её имя, как похвалу.'] })],
   ['Как этот персонаж любит', () => ({ lang: { words: 2, time: 4, gifts: 1, service: 5, touch: 4 }, gestures: [{ t: 'варит ей кофе по утрам', where: 'home', ex: 'Кружка уже стояла у её ноутбука.' }, { t: 'встаёт между ней и толпой', where: 'public' }], melts: ['когда она засыпает у него на плече'], hurts: ['когда она рискует собой молча'] })],
+  // 0.4 — романтика
+  ['машина романтики', () => ({ cards: [
+    { name: 'Письмо в кармане', cat: 'words', state: 'yes', role: 'gives', power: 3, when: ['day', 'apart'], where: 'any', text: 'Пишет ей короткие письма от руки — по-старому, с ошибками, которые она любит.', ex: 'В кармане её пальто — записка: «Вернусь к ужину. Не геройствуй».', why: 'в сороковых он писал письма с фронта' },
+    { name: 'Танец под радио', cat: 'date', state: 'fantasy', role: 'gives', power: 4, when: ['day', 'date'], where: 'home', text: 'Включает старое радио и молча протягивает ей руку.', ex: 'Он щёлкнул ручкой приёмника — Гленн Миллер, — и протянул ладонь.', why: 'танцы — его довоенный Бруклин' },
+    { name: 'Ворчит про перчатки', cat: 'care', state: 'yes', role: 'gives', power: 2, when: ['day'], where: 'public', text: 'Ворчит, что она опять без перчаток, и отдаёт свои.', ex: '«Ледышка», — буркнул он и сунул её пальцы себе в карман.', why: 'забота под видом недовольства' },
+  ] })],
+  ['собери, как он любит', () => ({ base: { style: 'grumpy', note: 'с миром сдержан, с ней — нет', hard: ['voice', 'devalue'], soft: [{ t: 'нежности на людях', cond: 'только если она сама начнёт' }], words: { call: '«куколка»', never: '«детка»', lang: 'коротко, по-бруклински' }, warmth: { lvl: 4 }, mend: 'первым ставит чайник', closes: 'когда она рискует собой молча' }, lang: { service: 5, touch: 4, words: 2 }, cards: [{ k: 'warmhands', state: 'yes', power: 3, chance: 60 }, { k: 'dance', state: 'fantasy', power: 4 }, { name: 'Чинит её очки', state: 'yes', when: ['day'], text: 'молча чинит её очки отвёрткой от протеза' }], melts: ['когда она засыпает у него на плече'], hurts: ['шутки про её смерть'], wishes: [{ t: 'свозить её на Кони-Айленд', hidden: true }] })],
+  ['романтический жест или привычка выглядит', () => ({ text: 'Он молча берёт её ладони в свои — живую и металлическую — и греет, ворча себе под нос.', ex: ['«Ледышка», — буркнул он.', 'Он сунул её пальцы себе в карман.'] })],
   ['разбираешь хедканоны', () => ({ name: 'Баки зимой', sec: 'life', who: ['Bucky'], items: [
     { t: 'Баки всегда греет руки {{user}} своей живой рукой, когда идёт снег, и ворчит, что она опять без перчаток.', orig: 'Bucky always warms your hands with his flesh hand when it snows', who: ['Bucky'], sec: 'love', eras: [] },
     { t: 'Баки до сих пор вздрагивает от звука льда в стакане — и никогда не говорит почему.', orig: 'He flinches at ice clinking in a glass', who: ['Bucky'], sec: 'past', eras: [] },
@@ -122,7 +130,9 @@ cc.initControl({
 });
 window.__cc = cc;
 const wait = () => new Promise(r => setTimeout(r, 50));
-for (let i = 0; i < 60 && mods.length < 2; i++) await wait();
-window.__ready = mods.length === 2;
+// 0.4: Будуар регистрирует ещё плитку «💌 Романтика» (buduar-rom) — ждём по именам, не по счёту
+const both = () => mods.some(m => m.id === 'buduar') && mods.some(m => m.id === 'shkaf');
+for (let i = 0; i < 60 && !both(); i++) await wait();
+window.__ready = both();
 </script>
 </body></html>

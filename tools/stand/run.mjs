@@ -45,14 +45,15 @@ pg.on('pageerror', e => errors.push(String(e)));
 pg.on('console', m => { if (m.type() === 'error' && !/net::ERR_|404|Failed to load resource/.test(m.text())) errors.push(m.text()); });
 await pg.goto(url);
 await pg.waitForFunction('window.__ready === true', null, { timeout: 15000 });
-ok(await pg.evaluate(() => window.__mods.map(m => m.id).join(',') === 'buduar,shkaf'), 'оба подключились к мосту Life');
+ok(await pg.evaluate(() => ['buduar', 'shkaf'].every(id => window.__mods.some(m => m.id === id))), 'оба подключились к мосту Life');
 ok(await pg.evaluate(() => window.__trackers.some(t => t.id === 'buduar')), 'трекер «🌹 Будуар» в Сцене');
 
 // ── Пульт Life: «Близость и соседи»
 await pg.evaluate(() => window.__cc.openCC());
 await pg.waitForTimeout(400);
 const tiles = await pg.$$eval('.cc-near .cc-tile', els => els.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
-ok(tiles.length === 4 && /Пульт близости/.test(tiles[0]) && /Эмоциональная/.test(tiles[1]) && /Будуар/.test(tiles[2]) && /Шкаф/.test(tiles[3]), `плитки: ${tiles.join(' | ')}`);
+// 0.4 / Life 1.5: «💗 Эмоциональная» стала «Пульт романтики», у Будуара вторая плитка — «💌 Романтика»
+ok(tiles.length === 5 && /Пульт близости/.test(tiles[0]) && /Пульт романтики/.test(tiles[1]) && /Будуар/.test(tiles[2]) && /Романтика/.test(tiles[3]) && /Шкаф/.test(tiles[4]), `плитки: ${tiles.join(' | ')}`);
 await pg.screenshot({ path: `${SHOTS}/01-pult-life.png` });
 await pg.click('.cc-near [data-v="heat"]');
 await pg.waitForTimeout(450);
@@ -99,11 +100,14 @@ ok(d20 === 3, `машина: 3 карточки с d20 (${d20})`);
 await pg.click('.bd-mc >> nth=0 >> [data-bd="m-take"][data-v="yes"]');
 await pg.waitForTimeout(150);
 await pg.screenshot({ path: `${SHOTS}/04-bd-machine.png` });
-// нежность, химия
-await pg.click('[data-bd="tab"][data-v="tender"]');
-await pg.click('[data-bd="romance-collect"]');
-await pg.waitForFunction(() => /варит ей кофе/.test(document.querySelector('.bd-body')?.innerText || ''), null, { timeout: 5000 });
+// романтика (0.4 — своё крыло 💗 вместо вкладки «Нежность»), химия
+await pg.click('[data-bd="wing"][data-v="romance"]');   // со вкладки «Машина» — в «💌 Машину» (та же вкладка другого крыла)
+ok(await pg.evaluate(() => document.querySelector('.bd-tab.on')?.dataset.v === 'rmachine'), 'переключатель крыла держит вкладку: 🎰 → 💌');
+await pg.click('[data-bd="tab"][data-v="romance"]');
+await pg.click('[data-bd="r-collect"]');
+await pg.waitForFunction(() => /Чинит её очки/.test(document.querySelector('.bd-body')?.innerText || ''), null, { timeout: 5000 });
 await pg.screenshot({ path: `${SHOTS}/05-bd-tender.png` });
+await pg.click('[data-bd="wing"][data-v="passion"]');
 await pg.click('[data-bd="tab"][data-v="chem"]');
 await pg.waitForTimeout(150);
 await pg.screenshot({ path: `${SHOTS}/06-bd-chem.png` });
@@ -159,7 +163,7 @@ await pg.waitForSelector('.bd-sheet-host.in');
 await pg.waitForTimeout(250);
 const lnText = await pg.innerText('.bd-sheet');
 const nearName = await pg.evaluate(() => document.querySelector('.bd-ln.near span')?.textContent || '');
-ok(/Образец из поста/.test(lnText) && /К жесту нежности/.test(lnText) && /Похвала/.test(nearName), `лист образца: похожий — ⭐ сверху (${nearName})`);
+ok(/Образец из поста/.test(lnText) && /К романтике/.test(lnText) && /Похвала/.test(nearName), `лист образца: похожий — ⭐ сверху (${nearName}); жесты — «К романтике» (0.4)`);
 ok(await pg.evaluate((t) => document.querySelector('[data-bd-new="line-t"]')?.value === t, PARA), 'в поле — весь абзац, можно подрезать');
 await pg.screenshot({ path: `${SHOTS}/09b-bd-line.png` });
 await pg.click('[data-bd="ln-only"]');
