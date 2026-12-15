@@ -2,6 +2,7 @@
 // Профили (на человека и эпоху), основа (стабильный минимум), фетиши с силой и контекстом, броски кодом,
 // заметка модели, сторож границ, колпак на тон Life, химия пары, ступени, желания, фантазии, машина, перенос.
 
+import { fixFit } from './fit.js';
 import { str, txt, arr, num, clamp, uid, norm, similar, short } from './kit.js';
 import { KINKS, LIMITS, STYLES, PHASES, TONES, ROUGH_TONES, POWER_WORDS, FM_MAP, MODES0, LIFE_WORDS, TAG_COLORS, CCM_ICO, catKink, limitById, styleById, presetById } from './catalog.js';
 import { fixRomance, resetRomance, mergeRomance, applyRCollected, rGuardInput, rRegexHits, rUndo, rRedo } from './rcore.js';
@@ -26,6 +27,7 @@ export const DEF = {
     wishChance: 6,
     body: true,           // тело сегодня (срок, раны, рука, Камни)
     trig: true,           // триггеры → границы
+    fit: true,            // 0.5: тело к телу — кубики размера, тесноты и первого раза на сцену
     focusMax: 2,          // сколько фетишей на человека в одном ответе (у профиля может быть свой лимит)
     pickBy: 'power',      // кого берёт кубик, если выпало больше лимита: 'power' — сильные первыми, 'fair' — честно поровну
     modesOn: true,        // вайбы вне постели (флирт, искра, свои) — горят по Life: «Внутри» и «Поведение на сцену»
@@ -194,6 +196,8 @@ export function fixProfile(p0, key, name) {
             words: { call: txt(w.call), never: txt(w.never), lang: txt(w.lang) },
             libido: { lvl: clamp(Math.round(num(l.lvl, 3)), 1, 5), note: txt(l.note) },
             exp: txt(b.exp),
+            // 0.5: тело к телу — размер, теснота, первый раз (fit.js)
+            fit: fixFit(b.fit),
         },
         kinks: arr(p.kinks).map(fixKink).filter(Boolean),
         // 0.4: романтика — своя основа, карточки, мечты (жесты 0.3 переехали в карточки, id те же)

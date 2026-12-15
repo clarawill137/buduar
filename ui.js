@@ -4,6 +4,7 @@
 // «🌐 Общее» — в Life → Правила сцены; плавающей 🌹 и строки под постом нет (у Life есть кнопка, плитка и чипы).
 // Все тапы — data-bd, один слушатель на документе: так кнопки работают и в своей панели, и внутри листов Life.
 
+import * as F from './fit.js';
 import * as C from './core.js';
 import * as S from './store.js';
 import * as AI from './ai.js';
@@ -307,6 +308,17 @@ export function render() {
 const empty = () => '<div class="bd-empty">В этом чате пока никого — открой чат с персонажем или группой.</div>';
 const sec = (t, sub = '', help = '') => `<div class="bd-sec"><b>${t}${help ? ` ${helpBtn(help)}` : ''}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
 const chip = (on, act, attrs, label, cls = '') => `<button class="bd-chip${on ? ' on' : ''}${cls ? ` ${cls}` : ''}" data-bd="${act}" ${attrs}>${label}</button>`;
+// 0.5: тело к телу (fit.js) — размер, теснота, первый раз
+function fitBlock(p) {
+    const f = p.base.fit || {};
+    const sel = (path, list, v, dice) => `<select class="bd-in" data-bd-in="fit.${path}"><option value="">—</option>${dice ? `<option value="dice"${v === 'dice' ? ' selected' : ''}>🎲 кубиком</option>` : ''}${list.map(([k, l]) => `<option value="${k}"${v === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    const rolled = (v, r, list) => (v === 'dice' && r ? ` <small>выпало: ${esc(list.find(x => x[0] === r)?.[1] || r)}</small>` : '');
+    return `<label class="bd-l">🌸 Тело к телу <small>кубик сцены решает, как подходят друг другу</small></label>
+        <div class="bd-add2"><label class="bd-f"><span>размер${rolled(f.size, f.sizeRoll, F.SIZE)}</span>${sel('size', F.SIZE, f.size, true)}</label><label class="bd-f"><span>теснота${rolled(f.tight, f.tightRoll, F.TIGHT)}</span>${sel('tight', F.TIGHT, f.tight, true)}</label></div>
+        ${(f.size === 'dice' && f.sizeRoll) || (f.tight === 'dice' && f.tightRoll) ? '<button class="bd-chip" data-bd="fit-reroll">🎲 бросить заново</button>' : ''}
+        <label class="bd-f"><span>первый раз</span><select class="bd-in" data-bd-in="fit.first"><option value="">—</option><option value="yes"${f.first === 'yes' ? ' selected' : ''}>да — ещё не было</option><option value="no"${f.first === 'no' ? ' selected' : ''}>уже было</option></select></label>
+        ${f.first === 'no' && (f.firstWith || f.firstAt) ? `<div class="bd-hint">🌸 был: ${esc(f.firstWith ? short(f.firstWith) : '')}${f.firstAt ? ` · ${esc(f.firstAt)}` : ''} <button class="bd-chip sm ghost" data-bd="fit-first-back">вернуть «первый раз»</button></div>` : ''}`;
+}
 const field = (path, v, label, ph) => `<label class="bd-f"><span>${esc(label)}</span><input class="bd-in" data-bd-in="${path}" value="${esc(v)}" placeholder="${esc(ph)}"></label>`;
 /** Поле основы романтики (p.romance.base). */
 const field2 = (path, v, label, ph) => `<label class="bd-f"><span>${esc(label)}</span><input class="bd-in" data-bd-rin="${path}" value="${esc(v)}" placeholder="${esc(ph)}"></label>`;
@@ -427,6 +439,7 @@ function viewPassion(p) {
         ${field('after', b.after, 'после', 'обнять, вода, молчать…')}
         ${field('cold', b.cold, 'гасит', 'что гасит желание')}
         ${field('exp', b.exp, 'опыт', 'что было до этой истории')}
+        ${fitBlock(p)}
     </div>
 
     ${vibesCard(p)}
@@ -931,6 +944,7 @@ function viewCfg() {
         ${tog('cap', 'Колпак на оттенок Life', 'авто «жёстко/зло» при «без грубости» → стиль основы')}
         ${tog('body', 'Тело сегодня', 'срок, раны, рука, Камни')}
         ${tog('trig', 'Триггеры → границы')}
+        ${tog('fit', '🌸 Тело к телу', 'размер и теснота кубиком на сцену, первый раз — плашка и боль по кубику')}
         ${tog('outside', 'Намёки вне постели')}
         ${rng('outsideChance', 'Шанс намёка', 0, 60, 5)}
         ${tog('wishes', 'Тайные желания всплывают')}
@@ -1232,6 +1246,8 @@ async function handle(act, el, root) {
         }
         case 'preset': C.applyPreset(cur(), el.dataset.v); toast('success', `Основа ${esc(short(cur().name))}: «${esc(PRESETS.find(x => x.id === el.dataset.v)?.name || '')}»`); changed(); return;
         case 'style': cur().base.style = el.dataset.v; changed(); return;
+        case 'fit-reroll': { const f = cur().base.fit; f.sizeRoll = ''; f.tightRoll = ''; toast('info', '🎲 Бросится заново на следующей сцене'); changed(); return; }
+        case 'fit-first-back': { const f = cur().base.fit; f.first = 'yes'; f.firstWith = ''; f.firstAt = ''; changed(); return; }
         case 'libido': cur().base.libido.lvl = clamp(num(el.dataset.v, 3), 1, 5); changed(); return;
         case 'hard-add': limitSheet(); return;
         case 'hard-pick': { const p = cur(); const has = p.base.hard.find(h => h.k === el.dataset.v); if (has) p.base.hard = p.base.hard.filter(h => h !== has); else C.addLimit(p, el.dataset.v); changed(); limitSheet(); return; }

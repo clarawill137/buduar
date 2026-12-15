@@ -14,6 +14,7 @@ import * as R from './rcore.js';
 import * as RU from './rui.js';
 import * as S from './store.js';
 import * as U from './ui.js';
+import * as F from './fit.js';
 import { arr, str, esc, short } from './kit.js';
 
 const ID = 'buduar';
@@ -86,6 +87,17 @@ function build() {
         people, mood, heat, scene: st, body: sn.body, facts: sn.facts, trig: sn.trig, trust: trustOf, where,
         fantasies: d.fantasies, modes: d.modes, settings: cfg(), userName: U.userName(),
     });
+    // 0.5: тело к телу — кубики сцены (размер, теснота, первый раз), один раз на сцену Life
+    try {
+        const hc = api?.chatMeta?.()?.heat?.cur;
+        if (hc && cfg().fit !== false) {
+            const stc = U.chat();
+            const key = String(hc.from ?? '');
+            if (!stc.fit || stc.fit.key !== key) { stc.fit = { key, mes: Number(hc.from), res: F.rollScene(people.filter(P => !P.mute)), closed: false }; S.save(); U.saveChat(); }
+            const note = F.sceneNote(stc.fit.res, short);
+            if (note) out.life = [out.life, note].filter(Boolean).join('\n');
+        }
+    } catch (e) { console.warn('[Будуар] тело к телу', e); }
     // 0.4 — романтика: свои люди (все в сцене, с парой), свои моменты; пока идёт секс — только её границы
     try {
         const rp = RU.romPeople();
@@ -175,6 +187,19 @@ function chron(i) {
 
 function afterPost(i, j, m) {
     if (!cfg().on || !S.isReady()) return;
+    // 0.5: сцена кончилась — «первый раз» становится «уже было» (с кем и когда)
+    try {
+        const stc = U.chat();
+        const hc = api?.chatMeta?.()?.heat?.cur;
+        if (stc.fit && !stc.fit.closed && (!hc || String(hc.from ?? '') !== stc.fit.key)) {
+            let day = '';
+            try { day = String(api?.worldState?.()?.timestamp?.story_date || ''); } catch { /* */ }
+            const names = F.closeFirst(stc.fit.res, (k) => S.get().profiles[k], day);
+            stc.fit.closed = true;
+            if (names.length) S.save();
+            U.saveChat();
+        }
+    } catch (e) { console.warn('[Будуар] тело к телу', e); }
     const msg = m || ctx().chat?.[i];
     if (!msg) return;
     const sw = msg.swipe_id ?? 0;
@@ -309,6 +334,17 @@ function recs(i) {
     return out;
 }
 
+// 0.5: 🌸 «Первый раз» под первым постом сцены
+function paintFit(el, id) {
+    const f = U.chat().fit;
+    const old = el.querySelector(':scope .bd-first');
+    const html = f && f.mes === id ? F.plaqueHtml(f.res, esc, short) : '';
+    if (!html) { old?.remove(); return; }
+    if (old?.dataset.sig === String(html.length)) return;
+    old?.remove();
+    (el.querySelector('.mes_block') || el).insertAdjacentHTML('beforeend', html.replace('class="bd-first"', `class="bd-first" data-sig="${html.length}"`));
+}
+
 // ───────────── регистрация ─────────────
 
 function register() {
@@ -321,7 +357,7 @@ function register() {
         prompt: (type) => prompt(type),
         chron: (i) => chron(i),
         afterPost: (i, j, m) => afterPost(i, j, m),
-        paint: (el, id) => U.paint(el, id),
+        paint: (el, id) => { U.paint(el, id); try { paintFit(el, id); } catch (e) { console.warn('[Будуар] 🌸', e); } },
         tile: { ico: '🌹', label: 'Будуар', open: () => U.open() },
         // ⭐ «✎ править» Life → тап по абзацу → «🌹 В Будуар»: абзац образцом к фетишу или жесту (Life 1.2.1+)
         line: { ico: '🌹', label: 'В Будуар', sub: 'этот абзац — образцом к фетишу или жесту', run: (i, line, sent, who) => U.fromLine(i, line, sent, who) },

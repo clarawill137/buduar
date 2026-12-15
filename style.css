@@ -281,3 +281,8 @@ select.bd-in { appearance: none; -webkit-appearance: none; }
 .bd-guard.rom .bd-guard-chip { border-color: rgba(227, 143, 174, .55); background: rgba(227, 143, 174, .1); color: #f6cfdc; }
 .bd-ln.rom.near { border-color: #e38fae; background: rgba(227, 143, 174, .12); }
 .lf-sheet .bd-pult.rom .bd-chip, .lf-trk-body .bd-pult.rom .bd-chip { --bd-wine: var(--lf-plum, #55264a); --bd-rose: var(--lf-blush, #e38fae); }
+
+/* 0.5 — 🌸 первый раз под постом */
+.bd-first { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; font-size: 12.5px; }
+.bd-first span { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 12px; background: rgba(236, 150, 180, .16); border: 1px solid rgba(236, 150, 180, .4); color: inherit; }
+.bd-first small { opacity: .6; }
