@@ -289,6 +289,24 @@ test('Character Chemistry → Будуар: режимы в фазы и вайб
     assert.equal(C.ccmParse({ hello: 1 }), null);
 });
 
+test('Character Chemistry → Life 1.7: режимы не про близость уходят в инстинкты Life, близость остаётся в Будуаре', () => {
+    const lib = { characters: [{ name: 'Bucky Barnes', modes: {
+        flirt: [{ label: 'Подколы', text: 'дразнит {{user}}', strength: 6, chance: 80 }],
+        mode_cur: [{ label: 'Любопытный обмен', text: 'замечает разницу в опыте и сам начинает разговор', strength: 5, chance: 40 }],
+        mode_sp: [{ label: 'Жар', text: 'прижимает ближе', strength: 7, chance: 50 }],
+    } }], modeDefinitions: { mode_cur: { id: 'mode_cur', name: 'Curious', icon: 'fa-magnifying-glass', condition: 'Curious, fascinated, eager to learn.' }, mode_sp: { id: 'mode_sp', name: 'Страсть', icon: 'fa-fire', condition: 'сильное влечение' } } };
+    const P = C.ccmParse(lib);
+    const d = D();
+    const got = [];
+    const n = C.ccmTake(d, P, 0, 'Bucky Barnes', 'Bucky Barnes', (def, pr) => { got.push([def.id, def.name, pr.label]); return 1; });
+    assert.deepEqual(got, [['mode_cur', 'Curious', 'Любопытный обмен']], 'в Life — только Curious');
+    assert.equal(n, 3, 'Подколы и Жар — в Будуар, Curious — в Life (1)');
+    const p = d.profiles['Bucky Barnes'];
+    assert.ok(p.kinks.some(k => k.name === 'Подколы') && p.kinks.some(k => k.name === 'Жар') && !p.kinks.some(k => k.name === 'Любопытный обмен'));
+    assert.equal(C.ccmIntimate('mode_sp', lib.modeDefinitions.mode_sp), true, '«Страсть» — близость');
+    assert.equal(C.ccmIntimate('mode_cur', lib.modeDefinitions.mode_cur), false);
+});
+
 test('теги и режимы: убрать — уходит отовсюду', () => {
     const d = D();
     const p = mk('Bucky Barnes');

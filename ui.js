@@ -1496,9 +1496,13 @@ async function handle(act, el, root) {
             const v = val(`[data-bd-new="ccm-${n}"]`, root);
             if (!ui.ccm || !v) return;
             const to = v.startsWith('new:') ? keyFor(v.slice(4)) : { key: keyOf(v), name: canon(v) };
-            const added = C.ccmTake(d, ui.ccm, n, to.key, to.name);
+            // Life 1.7: режимы не про близость — в «🧭 Инстинкты» Life (настроение → импульс), а не в вайбы
+            const life = globalThis.LifeInstincts?.takeCcm ? (def, pr) => globalThis.LifeInstincts.takeCcm(to.name, def, pr) : null;
+            let toLife = 0;
+            const added = C.ccmTake(d, ui.ccm, n, to.key, to.name, life ? (def, pr) => { const k = life(def, pr); toLife += k; return 0; } : null);
             changed();
-            toast('success', `${esc(short(to.name))}: из Character Chemistry — ${added} ${plural(added, 'фетиш', 'фетиша', 'фетишей')}`);
+            try { if (toLife) { saveCfg(); globalThis.LifeBridge?.api?.updatePrompt?.(); } } catch { /* */ }
+            toast('success', `${esc(short(to.name))}: из Character Chemistry — ${added} ${plural(added, 'фетиш', 'фетиша', 'фетишей')}${toLife ? `; в инстинкты Life — ${toLife}` : ''}`);
             return;
         }
         case 'ccm-common': {

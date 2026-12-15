@@ -1194,14 +1194,31 @@ function ccmMode(data, mid, def) {
     return id;
 }
 
-/** Один человек из Character Chemistry → в профиль key (слить без дублей). → сколько нового. */
-export function ccmTake(data, P, ci, key, name) {
+/**
+ * Свой режим CCM не про близость (Playful, Curious, Warm…)? Тогда это инстинкт Life (1.7, «🧭 Инстинкты по настроению»),
+ * а не вайб Будуара. Флирт, Spicy, Sex, Aftercare и всё, где в названии или условии — близость, остаются здесь.
+ */
+const CCM_INTIMATE = /(flirt|spicy|sex|intim|aftercare|after care|arous|lust|erot|kink|seduc|horny|foreplay|секс|флирт|интим|возбужд|страст|похот|прелюд|постел|соблазн|эрот|после близост|после секса)/i;
+export function ccmIntimate(mid, def) {
+    if (CCM_WHEN[mid]) return true;
+    return CCM_INTIMATE.test(`${def?.name || ''} ${def?.condition || ''}`);
+}
+
+/**
+ * Один человек из Character Chemistry → в профиль key (слить без дублей). → сколько нового.
+ * toLife(def, prompt) — если есть Life с инстинктами: режимы не про близость уходят туда (→ сколько взял), не в вайбы.
+ */
+export function ccmTake(data, P, ci, key, name, toLife = null) {
     const ch = P?.chars?.[ci];
     if (!ch) return 0;
     if (!data.profiles[key]) data.profiles[key] = newProfile(key, name);
     const p = data.profiles[key];
     let n = 0;
     for (const x of ch.list) {
+        if (typeof toLife === 'function' && x.mid !== 'off' && !ccmIntimate(x.mid, x.def)) {
+            try { n += Number(toLife({ id: x.mid, ...(x.def || {}) }, x.pr)) || 0; } catch (e) { console.warn('[Будуар] инстинкт Life', e); }
+            continue;
+        }
         let when = CCM_WHEN[x.mid];
         if (!when) { const id = ccmMode(data, x.mid, x.def); when = id ? { modes: [id], phases: [] } : { phases: ['fore', 'act'] }; }
         const k = ccmKink(x.pr, when);
