@@ -8,7 +8,7 @@ import { KINKS, LIMITS, STYLES, PHASES, TONES, ROUGH_TONES, POWER_WORDS, FM_MAP,
 import { fixRomance, resetRomance, mergeRomance, applyRCollected, rGuardInput, rRegexHits, rUndo, rRedo } from './rcore.js';
 import { rlimitById } from './rcatalog.js';
 
-export const VERSION = '0.5.3';
+export const VERSION = '0.5.4';
 
 // ───────────── настройки ─────────────
 
@@ -549,7 +549,7 @@ export function buildPrompt(I) {
                 const bits = [];
                 if (notes.length) bits.push(`как это у него: ${notes.join('; ')}`);
                 if (r.pick.length) bits.push(`к месту (кубик): ${r.pick.map(x => kinkLine(x, P, pr, sc)).join(' | ')}`);
-                if (bits.length) { say(`[Будуар — ${nm} сейчас: ${mds.map(m => m.name.toLowerCase()).join(', ')}. ${bits.join('. ')}. Поведением, взглядом, словом — не называя и не перенося на других.]`); active[p.key] = ids; }
+                if (bits.length) { say(`[Будуар — ${nm} сейчас: ${mds.map(m => m.name.toLowerCase()).join(', ')}. ${bits.join('. ')}. Видно весь ответ — в мыслях, взгляде, руках и словах; само название не пиши и на других не переноси.]`); active[p.key] = ids; }
                 modeSaid = bits.length > 0;   // ничего своего к вайбу — намёк вне постели идёт как обычно
             }
             // 0.4: как он любит вне постели (языки, жесты, растапливает/ранит) — это романтика (rcore.js); в сцене на чувствах
