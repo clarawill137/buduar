@@ -24,6 +24,8 @@ let last = null;
 
 const ctx = () => SillyTavern.getContext();
 const cfg = () => U.cfg();
+/** Проза поста — без заметок и «компаса» (там идеи вроде «страстной близости», а не то, что было). */
+const plainOf = (mes) => { try { if (api?.plainText) return api.plainText(mes); } catch { /* */ } return String(mes || '').replace(/<(details|horae\w*|compass|matrix|preg)\b[^>]*>[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, ' ').replace(/<[^>]+>/g, ' '); };
 const HOT = /(секс|трах|раздева|расст[её]г|стон|оргазм|кончи|возбужд|в постел|нагот|обнаж|член|бёдр|бедр)/i;
 
 // ───────────── кто в сцене — для заметки ─────────────
@@ -173,7 +175,7 @@ function chron(i) {
     const m = ctx().chat?.[i];
     if (!m || m.is_user) return null;
     let hot = false;
-    try { const mood = api?.senses?.mood?.() || {}; hot = !!(mood.intimOn || mood.intimLevel || api?.chatMeta?.()?.heat?.cur) || HOT.test(String(m.mes || '').slice(0, 8000)); } catch { /* */ }
+    try { const mood = api?.senses?.mood?.() || {}; hot = !!(mood.intimOn || mood.intimLevel || api?.chatMeta?.()?.heat?.cur) || HOT.test(plainOf(m.mes)); } catch { /* */ }
     const people = peopleFor(hot);
     const hasWish = people.some(P => P.p?.wishes?.some(w => w.hidden && !w.voiced));
     // 0.4: романтика — у тех, кто в сцене со своей парой (или в разлуке с ней); её «никогда» сторож сверяет всегда
