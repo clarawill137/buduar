@@ -8,7 +8,7 @@ import { KINKS, LIMITS, STYLES, PHASES, TONES, ROUGH_TONES, POWER_WORDS, FM_MAP,
 import { fixRomance, resetRomance, mergeRomance, applyRCollected, rGuardInput, rRegexHits, rUndo, rRedo } from './rcore.js';
 import { rlimitById } from './rcatalog.js';
 
-export const VERSION = '0.5.2';
+export const VERSION = '0.5.3';
 
 // ───────────── настройки ─────────────
 

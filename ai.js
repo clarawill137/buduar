@@ -4,6 +4,7 @@
 import { extractJson } from './kit.js';
 
 const ctx = () => SillyTavern.getContext();
+const chatNow = () => { try { return String(ctx().getCurrentChatId?.() || ''); } catch { return ''; } };
 export const profiles = () => ctx().extensionSettings?.connectionManager?.profiles || [];
 const findProfile = (name) => (name ? profiles().find(x => x.name === name) || profiles().find(x => x.id === name) : null);
 
@@ -28,7 +29,11 @@ export async function ask18(messages, tokens, cfg) {
     const p = findProfile(cfg.model18);
     if (!p) throw new Error('Выбери профиль Грока: Будуар → ⚙ → «Модель 18+»');
     const override = cfg.model18Name ? { model: String(cfg.model18Name).trim() } : {};
-    return send(p, messages, tokens, override, 240, 'Грок');
+    const was = chatNow();
+    const out = await send(p, messages, tokens, override, 240, 'Грок');
+    // пока Грок думал, открыли другой чат — чужое туда не пишем (у запросов через Life такая проверка своя, 1.9)
+    if (was && chatNow() !== was) throw Object.assign(new Error('Пока модель думала, открылся другой чат — сюда не записала. Вернись и нажми ещё раз'), { stale: true });
+    return out;
 }
 
 function withRetryNote(messages, why) {
