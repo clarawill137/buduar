@@ -3,13 +3,14 @@
 // заметка модели, сторож границ, колпак на тон Life, химия пары, ступени, желания, фантазии, машина, перенос.
 
 import { fixFit } from './fit.js';
+import { madeByModel } from './mate.js';
 import { fixRules, addRules, rulesNote, rulesInput, ruleName, RULES_RULE } from './rules.js';
 import { str, txt, arr, num, clamp, uid, norm, similar, short } from './kit.js';
 import { KINKS, LIMITS, STYLES, PHASES, TONES, ROUGH_TONES, POWER_WORDS, FM_MAP, MODES0, LIFE_WORDS, TAG_COLORS, CCM_ICO, catKink, limitById, styleById, presetById } from './catalog.js';
 import { fixRomance, resetRomance, mergeRomance, applyRCollected, rGuardInput, rRegexHits, rUndo, rRedo } from './rcore.js';
 import { rlimitById } from './rcatalog.js';
 
-export const VERSION = '0.6.0';
+export const VERSION = '0.6.1';
 
 // ───────────── настройки ─────────────
 
@@ -55,7 +56,7 @@ export function cfgFix(s) {
 
 // ───────────── данные ─────────────
 
-export const emptyData = () => ({ v: 4, profiles: {}, fantasies: [], dreams: [], modes: MODES0.map(m => ({ ...m, life: [...m.life], factory: true })), common: [], rules: [], tags: [], at: 0 });
+export const emptyData = () => ({ v: 4, profiles: {}, fantasies: [], dreams: [], modes: MODES0.map(m => ({ ...m, life: [...m.life], factory: true })), common: [], rules: [], tags: [], kin: {}, at: 0 });
 
 export function fixData(d) {
     const out = d && typeof d === 'object' ? d : emptyData();
@@ -65,6 +66,8 @@ export function fixData(d) {
     out.modes = fixModes(out.modes);
     out.common = arr(out.common).map(fixCommon).filter(Boolean);
     out.rules = fixRules(out.rules);   // 0.6: правила в сексе — одни на всех
+    // 0.6.1: родня из «Семьи» Life по чатам — чтобы в чате другой эпохи, где родословной нет, отец не стал парой
+    if (!out.kin || typeof out.kin !== 'object' || Array.isArray(out.kin)) out.kin = {};
     out.tags = fixTags(out.tags);
     const tagIds = new Set(out.tags.map(t => t.id));
     const modeIds = new Set(out.modes.map(m => m.id));
@@ -214,6 +217,13 @@ export function fixProfile(p0, key, name) {
         tags: arr(p.tags).map(x => str(x)).filter(Boolean),
         ava: typeof p.ava === 'string' && p.ava.length <= 200000 && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(p.ava) ? p.ava : '',
         modeNotes: fixModeNotes(p.modeNotes),
+        // 0.6.1: пара — её выбор (имя, '-' — никого, '' — сам), пара по Life из чатов этой эпохи, под кого собран текст ('-' — ни под кого);
+        // pre — собран до 0.6.1, когда парой ставился первый по списку; minor — в своей эпохе младше 18: профиля для Будуара нет
+        mate: str(p.mate, 80),
+        mateSeen: str(p.mateSeen, 80),
+        forWho: str(p.forWho, 80),
+        pre: p.forWho === undefined ? madeByModel(p) : !!p.pre,
+        minor: !!p.minor,
         at: num(p.at, Date.now()),
     };
 }
@@ -348,6 +358,9 @@ export function copyProfile(src, key, name) {
     for (const k of p.kinks) { k.with = {}; k.seenWith = {}; }
     for (const w of p.wishes) { w.voiced = false; w.mes = null; }
     resetRomance(p.romance);
+    p.mate = '';       // с кем он в другой эпохе — там и видно
+    p.mateSeen = '';
+    p.minor = false;
     return p;
 }
 
@@ -482,7 +495,7 @@ function weighted(list, w, rng) {
 }
 
 /**
- * Заметка модели. I: { people: [{ key, name, user, p, partner: { name, p } | null, mute, vibes: [id вайбов, что горят по Life] }],
+ * Заметка модели. I: { people: [{ key, name, user, p, partner: { name, p } | null, together — пара в этой сцене, mute, vibes: [id вайбов, что горят по Life] }],
  * mood, heat, scene, body: { имя: [строки] }, facts: { имя: { pregWeek, hurt, stones, sleep } }, trig: { имя: [строки] }, trust(a, b),
  * where ('home'|'public'|'apart'), rng, settings, fantasies, modes (определения вайбов), rules (0.6: правила в сексе), userName }.
  * scene.go — секса ещё нет, но её пост к нему ведёт: границы и правила уходят уже в этот ответ, а не со следующего.
@@ -574,7 +587,7 @@ export function buildPrompt(I) {
                 }
             }
         }
-        if (s.wishes && pr && !P.mute) {
+        if (s.wishes && pr && P.together !== false && !P.mute) {
             const hid = p.wishes.filter(x => x.hidden && !x.voiced);
             if (hid.length && (bond || !hot) && Math.floor(rng() * 100) + 1 <= num(s.wishChance, 6)) {
                 const wsh = hid[Math.floor(rng() * hid.length)];
@@ -1127,6 +1140,7 @@ export function mergeProfile(dst, src) {
     for (const w of src.wishes) if (!dst.wishes.some(y => similar(y.t, w.t) > 0.6)) { dst.wishes.push({ ...w, id: uid('w') }); n++; }
     for (const [id, v] of Object.entries(src.modeNotes)) if (!dst.modeNotes[id]) { dst.modeNotes[id] = { ...v }; n++; }
     for (const t of src.tags) if (!dst.tags.includes(t)) dst.tags.push(t);
+    for (const f of ['mate', 'mateSeen', 'forWho']) if (!dst[f] && src[f]) dst[f] = src[f];
     if (!dst.ava && src.ava) dst.ava = src.ava;
     if (dst.max === null && src.max !== null) dst.max = src.max;
     return n;

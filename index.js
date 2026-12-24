@@ -47,8 +47,10 @@ function peopleFor(hot) {
         out.push({ key, name: n, user, p, mute: mute.includes(key), vibes: user ? [] : C.vibesOf(defs, U.lifeSig(n)) });
     }
     for (const P of out) {
-        const pn = P.user ? out.find(x => !x.user)?.name : (out.find(x => x.user)?.name || out.find(x => x !== P)?.name);
-        P.partner = pn ? { name: pn, p: out.find(x => x.name === pn)?.p || U.prof(pn, false) } : null;
+        // 0.6.1: в постели — кто рядом, вне постели — его пара (раньше у неё — первый в списке, у остальных — всегда она)
+        const pn = U.partnerIn(P.name, names, hot);
+        P.partner = pn ? { name: pn, p: out.find(x => U.same(x.name, pn))?.p || U.prof(pn, false) } : null;
+        P.together = names.some(n => U.same(n, pn));
     }
     return out;
 }
@@ -93,7 +95,8 @@ function build() {
     const d = S.get();
     const out = C.buildPrompt({
         people, mood, heat, scene: st, body: sn.body, facts: sn.facts, trig: sn.trig, trust: trustOf, where,
-        fantasies: d.fantasies, modes: d.modes, rules: d.rules, settings: cfg(), userName: U.userName(),
+        fantasies: d.fantasies, modes: d.modes, rules: d.rules, userName: U.userName(),
+        settings: U.kidsHere() ? { ...cfg(), outside: false, wishes: false } : cfg(),   // при детях вне постели — без намёков
     });
     // 0.5: тело к телу — кубики сцены (размер, теснота, первый раз), один раз на сцену Life
     try {
@@ -132,7 +135,7 @@ function setEnd(text) {
 }
 
 function prompt(type) {
-    if (!cfg().on || !S.isReady() || !api?.hasChat?.() || type === 'quiet' || type === 'impersonate') { if (type !== 'quiet') setEnd(''); return ''; }
+    if (!cfg().on || !S.isReady() || !api?.hasChat?.() || type === 'quiet' || type === 'impersonate' || U.silent()) { if (type !== 'quiet') setEnd(''); return ''; }
     const fresh = typeof type === 'string' && type && type !== 'continue';
     if (!fresh && last) {
         // «🌒 раскрыть» и «⤓ продолжить»: до постели дошёл сам прошлый ответ — границ и правил он ещё не видел
@@ -183,7 +186,7 @@ function onReceived(id, type) {
 // ───────────── Летописец: сторож, ступени, желания ─────────────
 
 function chron(i) {
-    if (!cfg().on || !S.isReady()) return null;
+    if (!cfg().on || !S.isReady() || U.silent()) return null;
     const m = ctx().chat?.[i];
     if (!m || m.is_user) return null;
     let hot = false;
@@ -245,6 +248,7 @@ function afterPost(i, j, m) {
             const who = people.find(P => U.same(P.name, t?.who))?.name || t?.who;
             if (!who || !str(t?.t)) continue;
             const p = U.prof(who);
+            if (!p) continue;
             if (t.kind === 'nogo') { if (C.addLimit(p, str(t.t))) toasts.push(`граница ${esc(short(who))}: ${esc(t.t)}`); }
             else if (t.kind === 'kink' || t.kind === 'fetish') { if (!p.kinks.some(k => k.name.toLowerCase() === str(t.t).toLowerCase())) { p.kinks.push(C.fixKink({ name: str(t.t, 60), text: str(t.t), state: 'maybe', src: 'life' })); toasts.push(`заметил у ${esc(short(who))}: ${esc(t.t)}`); } }
             else if (t.kind === 'cold' && !p.base.cold.includes(str(t.t))) p.base.cold = [p.base.cold, str(t.t)].filter(Boolean).join('; ');
@@ -423,12 +427,12 @@ function moveCommon() {
 // «Не пропусти»: в её посте прямая просьба того, что «только если»; и ведёт ли пост к сексу — тогда границы и правила уходят
 // уже в этот ответ (Life узнаёт о сцене из поста по явным словам или после ответа, а первый шаг бывает прямо в нём)
 function join(u) {
-    if (!cfg().on || !S.isReady()) return null;
+    if (!cfg().on || !S.isReady() || U.silent()) return null;
     const softs = [];
     const people = peopleFor(true);
     for (const P of people) for (const s of arr(P.p?.base?.soft)) softs.push({ id: s.id, t: s.t, cond: s.cond, who: P.name });
     // 0.4: «только если» романтики («нежности на людях — только если она сама начнёт») — та же её прямая просьба
-    if (cfg().romOn !== false) for (const P of RU.romPeople()) if (!P.user && P.partner) for (const s of arr(P.p?.romance?.base?.soft)) if (!softs.some(x => x.id === s.id)) softs.push({ id: s.id, t: s.t, cond: s.cond, who: P.name });
+    if (cfg().romOn !== false) for (const P of RU.romPeople()) if (!P.user && P.partner && U.same(P.partner.name, U.userName())) for (const s of arr(P.p?.romance?.base?.soft)) if (!softs.some(x => x.id === s.id)) softs.push({ id: s.id, t: s.t, cond: s.cond, who: P.name });
     const ruled = cfg().rulesOn !== false && rulesFor(S.get().rules, people.map(P => P.name)).length > 0;
     if (!softs.length && !ruled) return null;
     const lift = `\n\nbd_lift — Будуар: просит ли игрок в ЭТОМ посте прямо (словами или явным действием) то, что разрешено только по её просьбе: ${softs.map(s => `${s.id} — ${s.t} (${String(s.cond || '').replace(/\{\{user\}\}/g, U.userName())})`).join('; ')}. Добавь в ответ поле "bd_lift": ["id", …] — только явная просьба, намёк не считается; нет — [].`;
@@ -526,7 +530,7 @@ globalThis.Buduar = {
     /** Для листа «💗» Life до 1.5 — теперь это пульт романтики. */
     bondHtml: () => { try { return U.rpultHtml(true); } catch { return ''; } },
     /** Из Шкафа: хэды 18+ → профиль. items: [{ t, kind: 'kink'|'limit'|'after'|'words'|'other', name }] */
-    importShkaf: (who, items) => { const p = U.prof(who); const n = C.fromShkaf(p, items); if (n) S.save(); U.renderSoon(); return n; },
+    importShkaf: (who, items) => { const p = U.prof(who); if (!p) return 0; const n = C.fromShkaf(p, items); if (n) S.save(); U.renderSoon(); return n; },
     lastRolls: () => last?.rolls || null,
     /** 0.3 — какие вайбы у него горят сейчас (по Life): [{ id, name, ico }]. Ставит их Life: «Внутри» и «Поведение на сцену». */
     vibesOf: (who) => { try { return C.vibesOf(S.get().modes, U.lifeSig(who)).map(id => ({ id, name: U.modeName(id), ico: U.modeIco(id) })); } catch { return []; } },
@@ -551,7 +555,7 @@ jQuery(async () => {
     }, 500);
     try {
         const { eventSource, event_types: E } = ctx();
-        eventSource.on(E.CHAT_CHANGED, () => { last = null; if (U.isOpen()) U.close(); setEnd(''); paintSoon(); });
+        eventSource.on(E.CHAT_CHANGED, () => { last = null; U.onChatChanged(); if (U.isOpen()) U.close(); setEnd(''); paintSoon(); });
         for (const ev of [E.CHARACTER_MESSAGE_RENDERED, E.MESSAGE_UPDATED, E.MORE_MESSAGES_LOADED]) if (ev) eventSource.on(ev, paintSoon);
         if (E.MESSAGE_RECEIVED) eventSource.on(E.MESSAGE_RECEIVED, (id, type) => { try { onReceived(id, type); } catch (e) { console.warn('[Будуар] что ушло модели', e); } });
         if (E.MESSAGE_SWIPED) eventSource.on(E.MESSAGE_SWIPED, (id) => { try { onSwiped(id); } catch (e) { console.warn('[Будуар] свайп', e); } });

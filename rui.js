@@ -15,22 +15,21 @@ const ui = () => V.ui;
 
 // ───────────── кто в сцене и с кем (то же, что уходит модели) ─────────────
 
-/** Люди сцены для романтики: у каждого — пара (у неё — тот, у кого есть романтика) и вместе ли они сейчас. */
+/** Люди сцены для романтики: у каждого — его пара (ui.js mateOf) и вместе ли они сейчас. */
 export function romPeople() {
     const names = V.scenePeople(false);
     const user = V.userName();
     let present = [];
     try { present = arr(A()?.worldState?.()?.scene?.characters_present).map(V.canon).filter(Boolean); } catch { /* */ }
-    const here = (n) => !present.length || present.some(x => V.same(x, n));
-    const userHere = here(user);
+    // кто в сцене, Horae не сказала — все из чата; пара, которой в чате нет, — не здесь
+    const here = (n) => (present.length ? present : names).some(x => V.same(x, n));
     const mute = arr(V.chat().mute);
     const out = names.map(n => { const p = V.prof(n, false); const key = p?.key || V.keyOf(n); return { key, name: n, user: V.same(n, user), p, mute: mute.includes(key) }; });
-    const me = out.find(x => x.user) || { name: user, p: V.prof(user, false) };
-    const chars = out.filter(x => !x.user);
-    const love = chars.find(x => x.p && R.hasRomance(x.p)) || chars[0] || null;
     for (const P of out) {
-        if (P.user) { P.partner = love ? { name: love.name, p: love.p } : null; P.together = !!love && userHere && here(love.name); }
-        else { P.partner = { name: me.name, p: me.p }; P.together = userHere && here(P.name); }
+        // про её пару Life ещё не знает — тот, чью романтику она заполнила «с ней»
+        const pn = V.mateOf(P.name) || (P.user ? out.find(x => !x.user && x.p && R.hasRomance(x.p) && V.same(V.mateOf(x.name), user))?.name || '' : '');
+        P.partner = pn ? { name: pn, p: out.find(x => V.same(x.name, pn))?.p || V.prof(pn, false) } : null;
+        P.together = !!pn && here(P.name) && here(pn);
     }
     return out;
 }
@@ -102,7 +101,7 @@ function profCard(p) {
     const max = r.max;
     return `<div class="bd-card bd-prof rom">
         <div class="bd-prof-h">${V.avatarOf(p, 'md')}<div><b>${esc(p.name)}</b><small>${V.eraLabel(p.key) ? `🕰 ${esc(V.eraLabel(p.key))} · ` : ''}💗 ${n('yes')} · 🤔 ${n('maybe')} · ✨ ${n('fantasy')} · ⛔ ${r.base.hard.length}${max !== null ? ` · за ответ: ${max}` : ''}${muted ? ' · 🔕 в этом чате — только границы' : ''}</small>
-            ${p.tags.length ? `<span class="bd-row wrap">${p.tags.map(V.tagById).filter(Boolean).map(V.tagPill).join('')}</span>` : ''}</div>
+            <span class="bd-row wrap">${V.mateChip(p)}${p.tags.map(V.tagById).filter(Boolean).map(V.tagPill).join('')}</span></div>
             <button class="bd-chip ghost sm" data-bd="prof-tog">${ui().profOpen ? 'свернуть' : '⚙ профиль'}</button></div>
         ${ui().profOpen ? `
         <label class="bd-l">Карточек за ответ ${V.helpBtn('rlimit')}</label>
@@ -121,7 +120,7 @@ function profCard(p) {
 export function viewRomance(p) {
     const r = p.romance;
     const b = r.base;
-    const pn = V.partnerFor(p.name);
+    const pn = V.mateFor(p);
     const isUser = V.same(p.name, V.userName());
     const st = rstyleById(b.style);
     const nm = esc(short(p.name));
@@ -141,6 +140,7 @@ export function viewRomance(p) {
     const life = lifeCourt(p.name);
     return `
     ${profCard(p)}
+    ${V.mateFix(p)}
     ${ms.length ? `<div class="bd-moments">${ms.map(m => `<span class="${m === 'day' ? '' : 'on'}">${rwhenIco(m)} ${esc(rwhenName(m))}</span>`).join('')}<small>${pn ? `с ${esc(short(pn))} — ` : ''}сейчас по Life</small></div>` : ''}
     <div class="bd-card bd-base rom">
         ${V.sec('Основа романтики', isUser ? 'как с ней можно и как нельзя — он получает это, когда сцена про чувства' : 'стабильный минимум — как он с ней всегда, в любой сцене', 'rbase')}
@@ -150,14 +150,14 @@ export function viewRomance(p) {
         ${st?.d ? `<div class="bd-hint">${esc(st.d)}</div>` : ''}`}
         <textarea class="bd-in" rows="2" data-bd-rin="note" placeholder="${isUser ? 'своими словами: какая она в любви' : 'своими словами: какой он с ней — с миром сдержан, с ней нет…'}">${esc(b.note)}</textarea>
         ${life && !isUser ? `<div class="bd-auto"><b>Life «Внутри» — как ухаживает</b> <small>${R.ownsCourt(p) ? 'модели сейчас говорит Будуар — эта строка не уходит' : 'пока уходит из Life'}</small><div>${esc(str(life, 260))}</div><div class="bd-row"><button class="bd-chip sm ghost" data-bd="r-life-court" data-v="${esc(p.name)}">↪ В основу</button></div></div>` : ''}
-        <label class="bd-l">⛔ Никогда <small>${isUser ? 'с ней' : `ни он сам, ни с ${esc(short(pn) || 'ней')}`} — сторож сверяет пост</small></label>
+        <label class="bd-l">⛔ Никогда <small>${isUser ? 'с ней' : `ни он сам, ни с ${esc(short(pn) || 'парой')}`} — сторож сверяет пост</small></label>
         <div class="bd-row wrap">${b.hard.map(h => `<span class="bd-tag no">${esc(rlimitById(h.k)?.name || h.t)}<button data-bd="r-hard-del" data-id="${h.id}">✕</button></span>`).join('') || '<span class="bd-hint">пока ничего</span>'}
             <button class="bd-chip add" data-bd="r-hard-add">＋ граница</button></div>
         <label class="bd-l">⚠ Только если</label>
         ${b.soft.map(x => `<div class="bd-soft"><span><b>${esc(x.t)}</b> — ${esc((x.cond || 'по её прямой просьбе').replace(/\{\{user\}\}/g, short(V.userName())))}</span><button data-bd="r-soft-del" data-id="${x.id}">✕</button></div>`).join('')}
         <div class="bd-add2"><input class="bd-in" data-bd-new="rsoft-t" placeholder="нежности на людях…"><input class="bd-in" data-bd-new="rsoft-c" placeholder="только если она сама начнёт"><button class="bd-btn" data-bd="r-soft-add">＋</button></div>
         <label class="bd-l">Слова</label>
-        ${V.field2('words.call', b.words.call, isUser ? 'зовёт его' : `зовёт ${short(pn) || 'её'}`, '«куколка», по имени, по-русски…')}
+        ${V.field2('words.call', b.words.call, pn ? `зовёт ${short(pn)}` : 'как зовёт', '«куколка», по имени, по-русски…')}
         ${V.field2('words.never', b.words.never, 'никогда не скажет', '«детка», «малышка» — в кавычках сторож ловит по словам')}
         ${V.field2('words.lang', b.words.lang, 'о чувствах', 'коротко, делом, по-бруклински…')}
         <label class="bd-l">Нежность <small>сейчас: ${esc(WARM_WORDS[w.lvl])}${w.why.length ? ` — ${esc(w.why.join(', '))}` : ''}</small></label>
@@ -244,7 +244,7 @@ export function cardSheet(key, id, again = false) {
     const d = V.S.get();
     const nm = short(p.name);
     const isUser = V.same(p.name, V.userName());
-    const others = V.cast().filter(n => !V.same(n, p.name));
+    const others = V.pairable(p.name);
     const c = rcardById(k.k);
     const eff = R.rWhen(k);
     const html = `
@@ -299,9 +299,8 @@ export function limitSheet(again = false) {
 // ───────────── ⚖ химия ─────────────
 
 export function viewChem(p) {
-    const people = V.cast().filter(n => !V.same(n, p.name));
+    const people = V.chemWith(p);
     if (!people.length) return '<div class="bd-empty">Химия — на двоих: нужен второй человек в чате.</div>';
-    if (!ui().chemB || !people.some(n => V.same(n, ui().chemB))) ui().chemB = people.find(n => V.same(n, V.userName())) || people[0];
     const q = V.prof(ui().chemB);
     const ch = R.rchemistry(p, q);
     const a = short(p.name);
@@ -423,7 +422,7 @@ async function describe() {
     V.repaintSheet();
     try {
         const about = await V.AI.aboutOf(A(), p.name, { intim: false, max: 5000 });
-        const j = await V.AI.askSmart(A(), R.rdescribeMessages({ who: p.name, k, about, partner: V.partnerFor(p.name), era: V.eraLabel(p.key) }), 2400, V.cfg(), { what: 'как у него', check: (x) => typeof x?.text === 'string' && x.text.trim().length > 10 }, by());
+        const j = await V.AI.askSmart(A(), R.rdescribeMessages({ who: p.name, k, about, partner: V.mateFor(p), era: V.eraLabel(p.key) }), 2400, V.cfg(), { what: 'как у него', check: (x) => typeof x?.text === 'string' && x.text.trim().length > 10 }, by());
         k.text = txt(j.text);
         for (const e of arr(j.ex)) if (txt(e) && !k.ex.includes(txt(e))) k.ex.push(txt(e));
         k.ex = k.ex.slice(-8);
@@ -437,7 +436,8 @@ async function collect() {
     V.render();
     try {
         const about = await V.AI.aboutOf(A(), p.name, { intim: false, max: 9000 });
-        const j = await V.AI.askSmart(A(), R.rcollectMessages({ who: p.name, about, court: lifeCourt(p.name), p, partner: V.partnerFor(p.name), era: V.eraLabel(p.key) }), 4500, V.cfg(), { what: 'романтика по карточке', check: (x) => x && (x.base || x.cards || x.lang) }, by());
+        const j = await V.AI.askSmart(A(), R.rcollectMessages({ who: p.name, about, court: lifeCourt(p.name), p, partner: V.mateFor(p), era: V.eraLabel(p.key) }), 4500, V.cfg(), { what: 'романтика по карточке', check: (x) => x && (x.base || x.cards || x.lang) }, by());
+        V.noteMade(p);
         const n = R.applyRCollected(p, j);
         V.toast(n ? 'success' : 'info', n ? `💗 ${esc(short(p.name))}: нового — ${n}. Проверь основу и карточки.` : 'Нового в карточке и лоре не нашлось.', '💌 Романтика');
         V.changed();
@@ -447,7 +447,7 @@ async function machine() {
     const m = ui().rmach;
     if (m.busy) return;
     const p = V.cur();
-    const pn = V.partnerFor(p.name);
+    const pn = V.mateFor(p);
     m.busy = true;
     V.render();
     try {

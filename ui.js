@@ -11,6 +11,7 @@ import * as AI from './ai.js';
 import * as R from './rcore.js';
 import * as RU from './rui.js';
 import * as RL from './rules.js';
+import * as M from './mate.js';
 import { str, txt, arr, num, clamp, esc, norm, short, plural, similar } from './kit.js';
 import { KINKS, CATS, LIMITS, STYLES, PRESETS, PHASES, TONES, STATES, ROLES, WITH, MODE_ICOS, TAG_COLORS, LIFE_ST, LIFE_BEH, catKink, limitById, styleById, catName, toneName, phaseName } from './catalog.js';
 import { rlimitById, rwhenName, RSTATES } from './rcatalog.js';
@@ -59,7 +60,8 @@ const helpBtn = (k) => (HELP[k] ? `<button class="bd-help" data-bd="help" data-v
 export const canon = (n) => { try { return A?.canonName?.(n) || str(n); } catch { return str(n); } };
 export const same = (a, b) => { try { return A?.sameName ? A.sameName(a, b) : norm(a) === norm(b); } catch { return norm(a) === norm(b); } };
 export const userName = () => canon(ctx().name1 || '');
-function baseCast() {
+/** Все подряд, как в списке группы, — с рассказчиком и детьми. */
+function rawCast() {
     const out = [];
     const add = (n) => { n = canon(n); if (n && !out.some(x => same(x, n))) out.push(n); };
     add(ctx().name1);
@@ -67,11 +69,50 @@ function baseCast() {
     try { const c = ctx(); if (!c.groupId && c.characters?.[c.characterId]?.name) add(c.characters[c.characterId].name); } catch { /* */ }
     return out;
 }
-/** Кто в этом чате: персона, группа или карточка — и прикреплённые к чату из «📚 Все профили». */
+const baseCast = () => rawCast().filter(n => !M.isNarrator(n) && !isMinor(n));
+/** Кто в этом чате: персона, группа или карточка — и прикреплённые к чату из «📚 Все профили». Без рассказчика и без тех, кто младше 18. */
 export function cast() {
+    if (isMinor(userName())) return [];
     const out = baseCast();
-    try { for (const x of arr(chat().extra)) if (x?.name && !out.some(n => same(n, x.name))) out.push(x.name); } catch { /* */ }
+    try { for (const x of arr(chat().extra)) if (x?.name && !isMinor(x.name) && !out.some(n => same(n, x.name))) out.push(x.name); } catch { /* */ }
     return out;
+}
+
+// ── 0.6.1: возраст. Младше 18 в Будуаре нет никого: ни профиля, ни пары, ни строки модели (в чате 2014-го есть Питер, ему 15)
+const ageMemo = new Map();
+/** Сколько ему лет в этом чате: дата рождения из Life на день истории, карточка, «Люди» — меньшее из известного; null — нигде не сказано. */
+export function ageFor(who) {
+    const n = canon(who);
+    if (!n || !A) return null;
+    const k = `${chatKey()}|${n}`;
+    const hit = ageMemo.get(k);
+    if (hit && Date.now() - hit.at < 20000) return hit.v;
+    const got = [];
+    try {
+        const list = A.settings?.()?.born?.list || {};
+        const x = Object.keys(list).find(y => same(y, n));
+        const d = x ? A.parseDate?.(A.worldState?.()?.timestamp?.story_date) : null;
+        if (d) got.push(M.ageAt(list[x], d));
+    } catch { /* */ }
+    let card = '';
+    try { card = A.lore?.card?.(n, 6000) || ''; } catch { /* */ }
+    got.push(M.ageOf(card));
+    if (got.at(-1) === null) try { got.push(M.ageOfNpc(arr(A.settings?.()?.people?.list).find(p => p && [p.name, ...arr(p.aliases)].some(a => same(a, n))))); } catch { /* */ }
+    const known = got.filter(v => Number.isFinite(v));
+    const v = known.length ? Math.min(...known) : null;
+    if (ageMemo.size > 400) ageMemo.clear();
+    ageMemo.set(k, { at: Date.now(), v });
+    return v;
+}
+export const isMinor = (who) => { const v = ageFor(who); return v !== null && v < 18; };
+/** Будуар молчит целиком: персоне младше 18 — или Летописец записал в постельную сцену того, кому нет 18. */
+export function silent() {
+    if (isMinor(userName())) return true;
+    try { return arr(A?.chatMeta?.()?.lust?.cur?.who).some(w => isMinor(w?.name || w)); } catch { return false; }
+}
+/** Кто-то младше 18 сейчас в сцене — тогда вне постели никаких намёков. */
+export function kidsHere() {
+    try { return arr(A?.worldState?.()?.scene?.characters_present).some(n => isMinor(n)); } catch { return false; }
 }
 export function keyOf(who) {
     try { const x = arr(chat().extra).find(e => same(e.name, who)); if (x?.key) return x.key; } catch { /* */ }
@@ -79,6 +120,7 @@ export function keyOf(who) {
     return canon(who);
 }
 export function prof(who, make = true) {
+    if (isMinor(who)) return null;
     const d = S.get();
     const key = keyOf(who);
     if (!d.profiles[key] && make) d.profiles[key] = C.newProfile(key, canon(who));
@@ -252,12 +294,15 @@ export async function open(tab = '', who = '') {
     if (!A) { toast('warning', 'Будуар живёт рядом с Life, а Life не найден (нужен мост LifeBridge)'); return; }
     if (!A.hasChat?.()) { toast('info', 'Сначала открой чат'); return; }
     await S.load(cfg().file);
+    dropMate();
     if (tab === 'tender') tab = 'romance';   // 0.3 «💗 Нежность» — теперь крыло романтики
     const rules = tab === 'rules';           // 0.6: 📜 — сразу список правил
     if (rules) tab = 'passion';
     if (tab) { ui.tab = tab; if (ROM_TABS.includes(tab)) ui.wing = 'romance'; else if (!['lib', 'cfg'].includes(tab)) ui.wing = 'passion'; }
     const people = cast();
-    if (who) { ui.who = canon(who); ui.key = ''; }
+    noteMinors();
+    if (who && isMinor(who)) toast('info', `${esc(short(canon(who)))} младше 18 — в Будуаре такого профиля нет`);
+    else if (who) { ui.who = canon(who); ui.key = ''; }
     if (!ui.who || !people.some(n => same(n, ui.who))) ui.who = people.find(n => !same(n, userName())) || people[0] || '';
     if (ui.key && !S.get().profiles[ui.key]) ui.key = '';
     const dlg = host();
@@ -324,7 +369,7 @@ export function render() {
     body.innerHTML = html;
     body.scrollTop = keep;
 }
-const empty = () => '<div class="bd-empty">В этом чате пока никого — открой чат с персонажем или группой.</div>';
+const empty = () => `<div class="bd-empty">${isMinor(userName()) ? 'Персона этого чата младше 18 — Будуар тут молчит.' : 'В этом чате пока никого — открой чат с персонажем или группой.'}</div>`;
 const sec = (t, sub = '', help = '') => `<div class="bd-sec"><b>${t}${help ? ` ${helpBtn(help)}` : ''}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
 const chip = (on, act, attrs, label, cls = '') => `<button class="bd-chip${on ? ' on' : ''}${cls ? ` ${cls}` : ''}" data-bd="${act}" ${attrs}>${label}</button>`;
 // 0.5: тело к телу (fit.js) — размер, теснота, первый раз
@@ -346,10 +391,129 @@ const stLabel = (s) => (STATES.find(x => x[0] === s) || STATES[0]);
 
 // ───────────── 🔥 Страсть: профиль, основа, режимы, фетиши, желания ─────────────
 
-function partnerFor(who) {
-    const people = cast();
-    if (same(who, userName())) return people.find(n => !same(n, who)) || '';
-    return people.find(n => same(n, userName())) || people.find(n => !same(n, who)) || '';
+// 0.6.1 — с кем он (mate.js): её выбор → супруги по «Семье» Life → влечение по Life → пара этой эпохи из другого чата
+/** Родня: «Семья» этого чата и, чтобы Тони и в 2014-м был отцом, — других чатов (помню в файле). */
+function kinLinks() {
+    let here = [];
+    try { here = arr(A?.chatMeta?.()?.kin?.links).filter(l => l?.a && l?.b && l?.rel).map(l => ({ a: str(l.a, 60), b: str(l.b, 60), rel: l.rel })); } catch { here = []; }
+    const d = S.get();
+    const k = chatKey();
+    if (k && S.isReady() && JSON.stringify(d.kin[k]?.links || []) !== JSON.stringify(here)) {
+        if (here.length) d.kin[k] = { at: Date.now(), links: here }; else delete d.kin[k];
+        for (const x of Object.keys(d.kin).sort((a, b) => num(d.kin[b]?.at, 0) - num(d.kin[a]?.at, 0)).slice(12)) delete d.kin[x];
+        S.save();
+    }
+    return { here, all: [...here, ...Object.entries(d.kin).filter(([x]) => x !== k).flatMap(([, v]) => arr(v?.links))] };
+}
+let mateCx = null;
+const dropMate = () => { mateCx = null; };
+export const onChatChanged = () => { dropMate(); ageMemo.clear(); };
+/** Всё, по чему видно пару, — снимком на полторы секунды: список людей спрашивает его на каждого. */
+function mateNow() {
+    const k = chatKey();
+    if (mateCx && mateCx.k === k && Date.now() - mateCx.at < 1500) return mateCx;
+    const kin = kinLinks();
+    const memo = new Map();
+    const heads = new Map();
+    const once = (m, key, f) => { if (!m.has(key)) m.set(key, f()); return m.get(key); };
+    const kinHead = (n) => once(heads, n, () => { try { return M.kinNames(A?.lore?.card?.(n, 500)); } catch { return []; } });
+    const pr = (n) => prof(n, false);
+    const I = {
+        user: userName(), people: cast(), same,
+        can: (a, b) => once(memo, `${norm(a)}|${norm(b)}`, () => !!a && !!b && !same(a, b) && ![a, b].some(n => M.isNarrator(n) || isMinor(n))
+            && M.kinOf(kin.all, a, b, same) !== 'kin' && !kinHead(a).some(n => same(n, b)) && !kinHead(b).some(n => same(n, a))),
+        own: (n) => pr(n)?.mate || '',
+        seen: (n) => pr(n)?.mateSeen || '',
+        spouses: (n) => kin.here.filter(l => l.rel === 'spouse' && (same(l.a, n) || same(l.b, n))).map(l => canon(same(l.a, n) ? l.b : l.a)),
+        ties: (n) => { try { return arr(A?.senses?.ties?.(n)); } catch { return []; } },
+        romance: (n) => R.hasRomance(pr(n)),
+        filled: (n) => { const p = pr(n); return !!p && (p.kinks.length > 0 || p.base.style !== 'free' || !!p.base.note || R.hasRomance(p)); },
+    };
+    mateCx = { k, at: Date.now(), I, got: new Map() };
+    return mateCx;
+}
+/** С кем он и откуда это известно: { name, why, n }. auto — как было бы без её выбора. */
+function mateInfo(who, auto = false) {
+    const cx = mateNow();
+    const key = `${auto ? 'a' : ''}|${norm(who)}`;
+    if (cx.got.has(key)) return cx.got.get(key);
+    const I = auto ? { ...cx.I, own: (n) => (same(n, who) ? '' : cx.I.own(n)) } : cx.I;
+    const r = M.pickMate(who, I);
+    cx.got.set(key, r);
+    // супруги и влечение — верный знак: помню за профилем этой эпохи, в новом её чате чувств Life ещё не считал
+    if (r.name && (r.why === 'kin' || r.why === 'desire')) { const p = prof(who, false); if (p && !same(p.mateSeen, r.name)) { p.mateSeen = r.name; S.save(); } }
+    return r;
+}
+export const mateOf = (who) => mateInfo(who).name;
+/** С кем его вообще можно свести: без рассказчика, родни и младших 18; пара — первой. */
+export function pairable(who) {
+    const { I } = mateNow();
+    const mate = mateOf(who);
+    return I.people.filter(n => I.can(who, n)).sort((a, b) => Number(same(b, mate)) - Number(same(a, mate)));
+}
+/** Кто с ним в этой сцене: в постели — тот, кто рядом на самом деле, вне постели — его пара. names — люди сцены. */
+export function partnerIn(who, names, hot) {
+    const mate = mateOf(who);
+    if (!hot) return mate;
+    const { I } = mateNow();
+    const rest = names.filter(n => I.can(who, n));
+    return rest.find(n => same(n, mate)) || rest.find(n => same(n, I.user)) || rest[0] || '';
+}
+/** Пара открытого профиля: он из этого чата — как в чате; из «📚 Всех профилей» — что помнит он сам. */
+const isHere = (p) => keyOf(p.name) === p.key;
+function mateFor(p) {
+    if (!p) return '';
+    if (isHere(p)) return mateOf(p.name);
+    return p.mate === '-' ? '' : p.mate || p.mateSeen || '';
+}
+/** Парой стоял не тот: до 0.6.1 у персоны — первый по списку группы, у остальных — всегда персона. → { from, to } или null. */
+function wrongMate(p) {
+    const to = mateFor(p);
+    if (!to || p.forWho === '-' || (!p.forWho && (!p.pre || !isHere(p)))) return null;
+    const user = userName();
+    const from = p.forWho || (same(p.name, user) ? rawCast().find(n => !same(n, user)) : user) || '';
+    return from && !same(from, to) ? { from, to } : null;
+}
+/** Модель пишет профиль — запомнить, под кого ('-' — пары пока нет). Собранный до 0.6.1 остаётся «под того», пока не перепишет. */
+function noteMade(p) {
+    if (p.forWho) return;
+    p.forWho = wrongMate(p)?.from || mateFor(p) || (p.pre ? '' : '-');
+}
+const MATE_WHY = { own: 'выбрала ты', back: 'он выбран парой в другом профиле', kin: 'супруги — «Семья» в Life', seen: 'так в другом чате этой эпохи', only: 'больше тут никого', filled: 'только этот профиль заполнен', user: 'пока Life не знает другого' };
+const mateWhy = (r) => (r.why === 'desire' ? `по Life: влечение ${r.n}` : MATE_WHY[r.why] || '');
+const mateChip = (p) => { const m = mateFor(p); return `<button class="bd-chip sm bd-mate" data-bd="mate-open">💞 ${m ? `с кем: ${esc(short(m))}` : p.mate === '-' ? 'ни с кем' : 'с кем?'}</button>`; };
+function mateSheet(again = false) {
+    const p = curP();
+    if (!p) return;
+    ui.sheet = { kind: 'mate' };
+    const auto = mateInfo(p.name, true);
+    const list = [...new Set([...pairable(p.name), ...(p.mate && p.mate !== '-' ? [p.mate] : [])])].filter((n, i, a) => a.findIndex(x => same(x, n)) === i);
+    sheetSet(`💞 С кем ${esc(short(p.name))}`, `
+        <div class="bd-hint">Для «зовёт…», «Собрать по карточке», машины, химии, ступеней и романтики. В самой постели Будуар смотрит, кто там на самом деле.</div>
+        <div class="bd-row wrap">${chip(!p.mate, 'mate-set', 'data-v=""', `авто${auto.name ? `: ${esc(short(auto.name))}` : ''}`)}${list.map(n => chip(!!p.mate && same(p.mate, n), 'mate-set', `data-v="${esc(n)}"`, `${avatar(n, 'xs')} ${esc(short(n))}`)).join('')}${chip(p.mate === '-', 'mate-set', 'data-v="-"', 'ни с кем')}</div>
+        <div class="bd-hint">Авто — ${auto.name ? esc(mateWhy(auto)) : 'пока не знает: в Life нет ни супруга, ни влечения'}.</div>
+        <div class="bd-hint">Нет в списке — заведи: 📚 → «＋ Профиль по имени» → «📎 В этот чат».</div>
+        <div class="bd-actions"><button class="bd-btn primary" data-bd="sheet-close">Готово</button></div>`, again);
+}
+/** Плашка в карточке: собрано не под того — переписать одним тапом; потом — вернуть как было. */
+function mateFix(p) {
+    const back = ui.mateBack?.key === p.key ? ui.mateBack : null;
+    if (back) return `<div class="bd-warn bd-matefix">Переписала под ${esc(short(back.to))}: ${back.n} ${plural(back.n, 'строка', 'строки', 'строк')}. <div class="bd-row"><button class="bd-chip" data-bd="mate-undo">↩ вернуть как было</button><button class="bd-chip" data-bd="mate-ok">✓ хорошо</button></div></div>`;
+    const w = wrongMate(p);
+    if (!w) return '';
+    const busy = ui.busy.has('retarget');
+    return `<div class="bd-warn bd-matefix">Раньше в паре здесь стояло имя «${esc(short(w.from))}» — строки могли остаться под него, и в страсти, и в романтике.<div class="bd-row"><button class="bd-chip on" data-bd="mate-redo" ${busy ? 'disabled' : ''}>${busy ? '⏳ Переписываю…' : `✨ Переписать под ${esc(short(w.to))}`}</button><button class="bd-chip" data-bd="mate-keep" ${busy ? 'disabled' : ''}>оставить так</button></div></div>`;
+}
+/** Чей профиль — в своей эпохе младше 18: из «Всех профилей» и копий он тоже уходит. */
+function noteMinors() {
+    const d = S.get();
+    let ch = false;
+    for (const n of rawCast()) {
+        const p = d.profiles[keyOf(n)];
+        const kid = isMinor(n);
+        if (p && p.minor !== kid) { p.minor = kid; ch = true; }
+    }
+    if (ch) S.save();
 }
 
 function bodyToday(who) {
@@ -375,7 +539,7 @@ function profileCard(p) {
     const n = (s) => p.kinks.filter(k => k.state === s).length;
     return `<div class="bd-card bd-prof">
         <div class="bd-prof-h">${avatarOf(p, 'md')}<div><b>${esc(p.name)}</b><small>${eraLabel(p.key) ? `🕰 ${esc(eraLabel(p.key))} · ` : ''}✅ ${n('yes')} · 🤔 ${n('maybe')} · ✨ ${n('fantasy')} · ⛔ ${p.base.hard.length}${p.max !== null ? ` · за ответ: ${p.max}` : ''}${muted ? ' · 🔕 в этом чате — только границы и правила' : ''}</small>
-            ${p.tags.length ? `<span class="bd-row wrap">${p.tags.map(tagById).filter(Boolean).map(tagPill).join('')}</span>` : ''}</div>
+            <span class="bd-row wrap">${mateChip(p)}${p.tags.map(tagById).filter(Boolean).map(tagPill).join('')}</span></div>
             <button class="bd-chip ghost sm" data-bd="prof-tog">${ui.profOpen ? 'свернуть' : '⚙ профиль'}</button></div>
         ${ui.profOpen ? `
         <label class="bd-l">Фетишей за ответ ${helpBtn('limit')}</label>
@@ -416,7 +580,7 @@ function vibesCard(p) {
 
 function viewPassion(p) {
     const b = p.base;
-    const pn = partnerFor(p.name);
+    const pn = mateFor(p);
     const st = styleById(b.style);
     const today = bodyToday(p.name);
     const trigs = cfg().trig ? trigsOf(p.name) : [];
@@ -427,10 +591,11 @@ function viewPassion(p) {
     const list = p.kinks.filter(k => (f === 'all' || (f === 'pause' ? k.on === false : k.state === f)) && (!tf || k.tags.includes(tf)));
     const many = list.length > 60 && !ui.kAll && !ui.q;
     const shown = many ? list.slice(0, 40) : list;
-    const others = Object.keys(d.profiles).filter(k => k !== p.key && norm(k.split('@')[0]) === norm(p.key.split('@')[0]));
+    const others = Object.keys(d.profiles).filter(k => k !== p.key && !d.profiles[k].minor && norm(k.split('@')[0]) === norm(p.key.split('@')[0]));
     const paused = p.kinks.filter(k => k.on === false).length;
     return `
     ${profileCard(p)}
+    ${mateFix(p)}
     <div class="bd-card bd-base">
         ${sec('Основа', 'стабильный минимум — держится всегда, пока идёт интим', 'base')}
         <div class="bd-row">${PRESETS.map(pr => chip(false, 'preset', `data-v="${pr.id}" title="${esc(pr.d.replace('{{user}}', short(userName())))}"`, `✦ ${esc(pr.name)}`, 'ghost')).join('')}</div>
@@ -450,7 +615,7 @@ function viewPassion(p) {
         <div class="bd-auto"><b>Тело сегодня</b> <small>само из Life${cfg().body ? '' : ' — выключено в ⚙'}</small><div>${today.lines.length ? today.lines.map(esc).join('<br>') : '<span class="bd-hint">ничего особенного</span>'}</div></div>
         <div class="bd-auto"><b>Триггеры → границы</b> <small>из Life${cfg().trig ? '' : ' — выключено в ⚙'}</small><div>${trigs.length ? trigs.map(t => `не задевать: ${esc(t)}`).join('<br>') : '<span class="bd-hint">нет</span>'}</div></div>
         <label class="bd-l">Слова в постели</label>
-        ${field('words.call', b.words.call, `зовёт ${short(pn) || 'её'}`, '«куколка», по имени…')}
+        ${field('words.call', b.words.call, pn ? `зовёт ${short(pn)}` : 'как зовёт', '«куколка», по имени…')}
         ${field('words.never', b.words.never, 'никогда не скажет', '«детка», грубое слово…')}
         ${field('words.lang', b.words.lang, 'язык', 'по-русски шёпотом, бруклинский сленг…')}
         <label class="bd-l">Желание <small>сейчас: ${['', 'почти нет', 'слабое', 'обычное', 'сильное', 'очень сильное'][lib.lvl]}${lib.why.length ? ` — ${esc(lib.why.join(', '))}` : ''}</small></label>
@@ -619,6 +784,7 @@ function repaintSheet() {
     else if (s?.kind === 'rcard') RU.cardSheet(s.key, s.id, true);
     else if (s?.kind === 'rlimit') RU.limitSheet(true);
     else if (s?.kind === 'rule') ruleSheet(s.id, true);
+    else if (s?.kind === 'mate') mateSheet(true);
 }
 function sheetSet(title, html, again) {
     if (again && ui.sheet) { const b = document.querySelector('#bd-app .bd-sheet-b'); if (b) { const y = b.scrollTop; b.innerHTML = html; b.scrollTop = y; return b; } }
@@ -632,7 +798,7 @@ function kinkSheet(key, id, again = false) {
     ui.sheet = { kind: 'kink', key, id };
     const d = S.get();
     const nm = short(p.name);
-    const others = cast().filter(n => !same(n, p.name));
+    const others = pairable(p.name);
     const c = catKink(k.k);
     const html = `
         <input class="bd-in big" data-bd-k="name" value="${esc(k.name)}">
@@ -698,7 +864,7 @@ function moveSheet() {
         return 'общий набор';
     };
     let traits = [];
-    try { traits = Object.entries(A?.chatMeta?.()?.lust?.traits || {}); } catch { traits = []; }
+    try { traits = Object.entries(A?.chatMeta?.()?.lust?.traits || {}).filter(([n]) => !isMinor(n)); } catch { traits = []; }
     openSheet('↪ Перенести', `
         <label class="bd-l">Из Fetish Manager</label>
         ${list.length ? list.map((x, n) => `<div class="bd-move"><div><b>${esc(label(x.src))}</b><small>${x.kinks.map(k => esc(k.name)).join(', ')}</small></div>
@@ -717,7 +883,7 @@ function moveSheet() {
 function eraSheet() {
     const p = curP();
     const base = norm(p.key.split('@')[0]);
-    const list = Object.values(S.get().profiles).filter(x => x.key !== p.key && norm(x.key.split('@')[0]) === base);
+    const list = Object.values(S.get().profiles).filter(x => x.key !== p.key && !x.minor && norm(x.key.split('@')[0]) === base);
     openSheet('🕰 Из другой эпохи', `<div class="bd-hint">Копия целиком: основа, фетиши, романтика, вайбы. Ступени с людьми и высказанные мечты не копируются — в другой эпохе у них всё заново.</div>
         ${list.map(x => `<button class="bd-lim" data-bd="copy-from" data-v="${esc(x.key)}"><b>${esc(eraLabel(x.key) || 'основная ролка')}</b><small>${x.kinks.length} фетишей · ${x.base.hard.length} границ · 💗 ${x.romance.cards.length}</small></button>`).join('')}`);
 }
@@ -725,6 +891,7 @@ function eraSheet() {
 
 /** Кто сейчас в сцене (для пульта и заметки). */
 export function scenePeople(hot = false) {
+    if (silent()) return [];
     const user = userName();
     const all = cast();
     let present = [];
@@ -736,22 +903,24 @@ export function scenePeople(hot = false) {
     if (hot) {
         if (inBed.length) list = inBed.filter(known);
         else {
-            const chars = list.filter(n => !same(n, user));
-            let last = '';
-            try { const ch = ctx().chat || []; for (let i = ch.length - 1; i >= 0 && !last; i--) if (!ch[i]?.is_user && !ch[i]?.is_system && ch[i]?.name) last = canon(ch[i].name); } catch { /* */ }
-            const him = chars.find(n => same(n, last)) || chars[0];
+            // Летописец ещё не сказал, кто в постели: её пара, если она рядом (в сцене или говорила только что); нет — кто говорил последним
+            const spoke = [];
+            try { for (const m of (ctx().chat || []).slice(-10).reverse()) if (m?.name && !m.is_user && !m.is_system) spoke.push(canon(m.name)); } catch { /* */ }
+            const near = (n) => [...present, ...spoke].some(x => same(x, n));
+            const mate = mateOf(user);
+            const chars = all.filter(n => (list.includes(n) || near(n)) && mateNow().I.can(user, n));
+            const him = chars.find(n => same(n, mate) && near(n)) || chars.find(n => same(n, spoke[0])) || chars.find(n => same(n, mate)) || chars[0];
             list = [user, him].filter(Boolean);
         }
     }
-    return list.filter((n, i) => list.findIndex(x => same(x, n)) === i);
+    return list.filter(n => !isMinor(n)).filter((n, i) => list.findIndex(x => same(x, n)) === i);
 }
 
 function moodSnap() { try { return A?.senses?.mood?.() || {}; } catch { return {}; } }
 function heatSnap() { try { const h = A?.chatMeta?.()?.heat?.cur; return h ? { live: true, phase: h.phase || 'act' } : null; } catch { return null; } }
 
 /** Сколько его фетишей годится прямо сейчас (без кубика) и лимит за ответ. */
-function availNow(n, p, ph, mood, st) {
-    const pn = partnerFor(n);
+function availNow(n, p, ph, mood, st, pn) {
     const vib = cfg().modesOn !== false && !same(n, userName()) ? C.vibesOf(S.get().modes, lifeSig(n)) : [];
     const phase = ph !== 'out' ? ph : (vib.some(id => p.kinks.some(k => k.modes.includes(id))) ? 'mode' : 'out');
     let trust = null;
@@ -812,14 +981,14 @@ export function pultHtml(compact = false) {
         const isUser = same(n, userName());
         const key = p?.key || keyOf(n);
         const muted = mute.includes(key);
-        const pn = partnerFor(n);
+        const pn = partnerIn(n, people, hot);
         const kk = p ? p.kinks.filter(k => (k.state === 'yes' || k.state === 'maybe') && k.on !== false) : [];
         const firsts = p ? p.kinks.filter(k => k.state !== 'no' && k.on !== false && pn && C.withStatus(k, pn) === 'never') : [];
         const mr = hot || compact ? '' : vibeRow(n);
         if (!kk.length && !firsts.length && !mr) continue;
         const fo = p ? arr(st.focus[p.key]) : [];
         const of = p ? arr(st.off[p.key]) : [];
-        const av = p && !compact ? availNow(n, p, ph, mood, st) : null;
+        const av = p && !compact ? availNow(n, p, ph, mood, st, pn) : null;
         out.push(`<div class="bd-pult-p${muted ? ' muted' : ''}"><div class="bd-pult-n">${avatar(n, 'xs')}<b>${esc(short(n))}</b>${!isUser ? chip(muted, 'p-mute', `data-key="${esc(key)}"`, muted ? '🔕 без Будуара' : '🔔', 'sm ghost') : ''}<small>${muted ? 'в этом чате ему уходят только границы и правила' : av ? `доступно сейчас: ${av.n} · за ответ до ${av.lim}` : 'тап: 🔥 в фокус → 🚫 сегодня нет → как обычно'}</small></div>
             ${mr}
             ${kk.length ? `<div class="bd-row wrap">${kk.map(k => {
@@ -854,10 +1023,20 @@ export const rpultHtml = (compact = false) => RU.rpultHtml(compact);
 
 // ───────────── ⚖ Химия ─────────────
 
+/** С кем смотреть химию: пара — первой и выбрана сразу; открыла другого — его пара, а не та, что смотрела до этого. */
+function chemWith(p) {
+    const people = pairable(p.name);
+    if (ui.chemFor !== p.key || !people.some(n => same(n, ui.chemB))) {
+        ui.chemFor = p.key;
+        const mate = mateOf(p.name);
+        ui.chemB = people.find(n => same(n, mate)) || people.find(n => same(n, userName())) || people[0] || '';
+    }
+    return people;
+}
+
 function viewChem(p) {
-    const people = cast().filter(n => !same(n, p.name));
+    const people = chemWith(p);
     if (!people.length) return '<div class="bd-empty">Химия — на двоих: нужен второй человек в чате.</div>';
-    if (!ui.chemB || !people.some(n => same(n, ui.chemB))) ui.chemB = people.find(n => same(n, userName())) || people[0];
     const q = prof(ui.chemB);
     const ch = C.chemistry(p, q);
     const a = short(p.name);
@@ -938,9 +1117,10 @@ function viewLib() {
     const d = S.get();
     const tf = ui.libTag && tagById(ui.libTag) ? ui.libTag : '';
     const here = new Set(cast().map(n => keyOf(n)));
-    const list = Object.values(d.profiles).filter(p => !tf || p.tags.includes(tf)).sort((a, b) => (Number(here.has(b.key)) - Number(here.has(a.key))) || a.name.localeCompare(b.name, 'ru'));
+    const all = Object.values(d.profiles).filter(p => !p.minor);
+    const list = all.filter(p => !tf || p.tags.includes(tf)).sort((a, b) => (Number(here.has(b.key)) - Number(here.has(a.key))) || a.name.localeCompare(b.name, 'ru'));
     return `<div class="bd-card">
-        ${sec('📚 Все профили', `${Object.keys(d.profiles).length} · все люди и эпохи из файла Будуара`, 'lib')}
+        ${sec('📚 Все профили', `${all.length} · все люди и эпохи из файла Будуара`, 'lib')}
         <input class="bd-in bd-search" type="search" data-bd-q="lib" placeholder="🔍 поиск: имя, эпоха, тег" value="${esc(ui.libQ)}">
         <div class="bd-row">${chip(!tf, 'lib-tag', 'data-v=""', 'все', 'sm')}${d.tags.map(t => tagChip(t, tf === t.id, 'lib-tag', `data-v="${t.id}"`)).join('')}<button class="bd-chip ghost sm" data-bd="tags-open">🏷 теги</button></div>
         <div class="bd-lib">${list.map(p => libCard(p, here.has(p.key))).join('') || '<div class="bd-hint">Профилей пока нет.</div>'}</div>
@@ -1247,8 +1427,9 @@ export function onPaste(ev) {
 function cur() { return curP(); }
 function kinkOfSheet() { const s = ui.sheet; const p = s ? S.get().profiles[s.key] : null; return { p, k: p?.kinks.find(x => x.id === s?.id) }; }
 const val = (sel, root = document) => root.querySelector(sel)?.value?.trim() || '';
-const changed = (repaint = true) => { S.save(); try { A?.updatePrompt?.(); } catch { /* */ } if (repaint) renderSoon(); };
-const chatChanged = () => { saveChat(); try { A?.updatePrompt?.(); A?.renderSoon?.(); } catch { /* */ } renderSoon(); };
+const changed = (repaint = true) => { dropMate(); S.save(); try { A?.updatePrompt?.(); } catch { /* */ } if (repaint) renderSoon(); };
+const chatChanged = () => { dropMate(); saveChat(); try { A?.updatePrompt?.(); A?.renderSoon?.(); } catch { /* */ } renderSoon(); };
+const noKid = (n) => { if (!isMinor(n)) return false; toast('info', `${esc(short(canon(n)))} младше 18 — в Будуаре такого профиля нет`); return true; };
 const keyFor = (name) => {
     const hit = cast().find(n => same(n, name));
     return hit ? { key: keyOf(hit), name: hit } : { key: keyOf(name), name: canon(name) };
@@ -1342,7 +1523,22 @@ async function handle(act, el, root) {
             render();
             return;
         }
-        case 'who': ui.who = el.dataset.v; ui.key = ''; ui.mach.cards = []; render(); return;
+        case 'who': ui.who = el.dataset.v; ui.key = ''; ui.mach.cards = []; ui.mateBack = null; render(); return;
+        // 0.6.1: 💞 с кем он
+        case 'mate-open': mateSheet(); return;
+        case 'mate-set': { const p = cur(); p.mate = el.dataset.v || ''; changed(); repaintSheet(); return; }
+        case 'mate-redo': await retarget(); return;
+        case 'mate-keep': { const p = cur(); settleMate(p); changed(); return; }
+        case 'mate-ok': ui.mateBack = null; render(); return;
+        case 'mate-undo': {
+            const b = ui.mateBack;
+            if (!b) return;
+            M.undoRetarget(b.list);
+            if (d.profiles[b.key]) d.profiles[b.key].forWho = b.from;   // снова «под того» — плашка вернётся, можно переписать ещё раз
+            ui.mateBack = null;
+            changed();
+            return;
+        }
         case 'lib-back': ui.tab = 'lib'; render(); return;
         case 'filter': ui.filter = el.dataset.v; render(); return;
         case 'tag-f': ui.tagF = el.dataset.v || ''; render(); return;
@@ -1423,6 +1619,7 @@ async function handle(act, el, root) {
         }
         case 'life-take': {
             const who = el.dataset.v;
+            if (noKid(who)) return;
             const traits = arr(A?.chatMeta?.()?.lust?.traits?.[who]);
             const n = C.fromLifeTraits(prof(who), traits);
             toast('success', `${esc(short(who))}: из Life — ${n}`);
@@ -1517,7 +1714,7 @@ async function handle(act, el, root) {
         case 'lib-more': profSheet(el.dataset.key); return;
         case 'lib-attach': {
             const p = d.profiles[el.dataset.key];
-            if (!p) return;
+            if (!p || noKid(p.name)) return;
             if (cast().some(n => same(n, p.name))) { toast('info', `${esc(short(p.name))} уже в этом чате`); return; }
             chat().extra.push({ key: p.key, name: p.name });
             chatChanged();
@@ -1542,7 +1739,7 @@ async function handle(act, el, root) {
         }
         case 'lib-new': {
             const n = prompt('Имя — как в истории (для NPC без карточки тоже):');
-            if (!str(n)) return;
+            if (!str(n) || noKid(n)) return;
             const to = keyFor(str(n, 80));
             if (!d.profiles[to.key]) d.profiles[to.key] = C.newProfile(to.key, to.name);
             ui.key = cast().some(x => keyOf(x) === to.key) ? '' : to.key;
@@ -1830,7 +2027,7 @@ async function describe() {
     repaintSheet();
     try {
         const about = await AI.aboutOf(A, p.name, { intim: true, max: 5000 });
-        const j = await AI.askSmart(A, C.describeMessages({ who: p.name, k, about, partner: partnerFor(p.name), era: eraLabel(p.key) }), cfg().tokens18, cfg(), { what: 'как у него', check: (x) => typeof x?.text === 'string' && x.text.trim().length > 10 }, '18');
+        const j = await AI.askSmart(A, C.describeMessages({ who: p.name, k, about, partner: mateFor(p), era: eraLabel(p.key) }), cfg().tokens18, cfg(), { what: 'как у него', check: (x) => typeof x?.text === 'string' && x.text.trim().length > 10 }, '18');
         k.text = txt(j.text);
         for (const e of arr(j.ex)) if (txt(e) && !k.ex.includes(txt(e))) k.ex.push(txt(e));
         k.ex = k.ex.slice(-8);
@@ -1847,18 +2044,51 @@ async function collect() {
         const about = await AI.aboutOf(A, p.name, { intim: true, max: 9000 });
         let traits = [];
         try { const t = A?.chatMeta?.()?.lust?.traits || {}; const k = Object.keys(t).find(n => same(n, p.name)); traits = arr(t[k]).filter(x => !x.off); } catch { /* */ }
-        const j = await AI.askSmart(A, C.collectMessages({ who: p.name, about, traits, p, partner: partnerFor(p.name), era: eraLabel(p.key) }), Math.max(cfg().tokens18, 4500), cfg(), { what: 'профиль по карточке', check: (x) => x && (x.base || x.kinks) }, cfg().collectBy);
+        const mate = mateFor(p);
+        const j = await AI.askSmart(A, C.collectMessages({ who: p.name, about, traits, p, partner: mate, era: eraLabel(p.key) }), Math.max(cfg().tokens18, 4500), cfg(), { what: 'профиль по карточке', check: (x) => x && (x.base || x.kinks) }, cfg().collectBy);
+        noteMade(p);
         const n = C.applyCollected(p, j);
         toast(n ? 'success' : 'info', n ? `${esc(short(p.name))}: нового — ${n}. Проверь основу и фетиши.` : 'Нового в карточке и лоре не нашлось.');
         changed();
     } finally { ui.busy.delete('collect'); render(); }
 }
 
+/** Профиль теперь под настоящую пару; стоял не тот по ошибке прошлых версий — и ступени «с ним» отходят ей. */
+function settleMate(p) {
+    const w = wrongMate(p);
+    if (!w) return;
+    if (!p.forWho) M.moveSteps(p, w.from, w.to);
+    p.forWho = w.to;
+}
+/** 0.6.1: строки, собранные не под того, — под настоящую пару, одним запросом; остальное не трогаю, вернуть — кнопкой. */
+async function retarget() {
+    const p = cur();
+    const w = wrongMate(p);
+    if (!w || ui.busy.has('retarget')) return;
+    ui.busy.add('retarget');
+    render();
+    try {
+        const slots = M.textSlots(p);
+        let list = [];
+        if (slots.length) {
+            const about = await AI.aboutOf(A, p.name, { intim: true, max: 7000 });
+            const j = await AI.askSmart(A, M.retargetMessages({ who: p.name, from: w.from, to: w.to, slots, about, era: eraLabel(p.key) }), Math.max(cfg().tokens18, 4500), cfg(), { what: 'переписать под пару', check: (x) => Array.isArray(x?.lines) }, cfg().collectBy);
+            if (S.get().profiles[p.key] !== p) return;   // пока модель писала, профиль заменили — чужое не трогаю
+            list = M.applyRetarget(slots, j);
+        }
+        settleMate(p);
+        const n = list.length;
+        ui.mateBack = n ? { key: p.key, from: w.from, to: w.to, n, list } : null;
+        toast(n ? 'success' : 'info', n ? `${esc(short(p.name))}: под ${esc(short(w.to))} переписано — ${n}` : `Строк под «${esc(short(w.from))}» не нашлось — всё и так верно`);
+        changed();
+    } finally { ui.busy.delete('retarget'); render(); }
+}
+
 async function machine() {
     const m = ui.mach;
     if (m.busy) return;
     const p = cur();
-    const pn = partnerFor(p.name);
+    const pn = mateFor(p);
     m.busy = true;
     render();
     try {
@@ -1905,7 +2135,7 @@ async function guardFix(i, n) {
 RU.init({
     ui, api: () => A, cfg, ctx, S, AI, C,
     chip, sec, field2, dots, helpBtn, avatar, avatarOf, eraLabel, tagById, tagPill, tagChip,
-    cur: () => curP(), prof, cast, same, canon, userName, keyOf, partnerFor, scenePeople, chat, saveChat,
+    cur: () => curP(), prof, cast, same, canon, userName, keyOf, mateOf, mateFor, pairable, chemWith, mateChip, mateFix, noteMade, scenePeople, chat, saveChat,
     open, openSheet, closeSheet, sheetSet, repaintSheet, render, renderSoon, toast,
     changed: (repaint = true) => changed(repaint), val: (sel, root = document) => val(sel, root),
 });

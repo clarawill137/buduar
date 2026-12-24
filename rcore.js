@@ -337,6 +337,7 @@ export function buildRomance(I) {
         const lim = rlimitsOf(p);
         if (lim.length) end.push(P.user ? `с ${nm} НИКОГДА: ${lim.join('; ')}` : `${nm} с ${pn} НИКОГДА: ${lim.join('; ')}`);
         if (I.hot || P.mute) continue;
+        if (P.user && P.together === false) { delete moments[p.key]; continue; }   // его в сцене нет: что на неё действует от него — сейчас ни к чему
         const say = (t) => life.push(String(t).replace(/\{\{char\}\}/gi, nm).replace(/\{\{user\}\}/gi, un));
         const focused = isFocused(ms);
         const b = p.romance.base;
@@ -418,7 +419,8 @@ export function rGuardInput(people) {
         if (!r || !P.partner) continue;
         const hs = r.base.hard.map(h => `${h.id} — ${rlimitById(h.k)?.d || h.t}`);
         if (hs.length) lim.push(`${P.name} (романтика): ${hs.join('; ')}`);
-        const ks = r.cards.filter(k => k.state !== 'no').map(k => `${k.id} — ${k.name}`);
+        // пары в сцене нет — ступени с ней двигает только разлука (письмо, звонок), а не танец с кем-то другим
+        const ks = r.cards.filter(k => k.state !== 'no' && (P.together !== false || rWhen(k).includes('apart'))).map(k => `${k.id} — ${k.name}`);
         if (ks.length) cards.push(`${P.name}: ${ks.join('; ')}`);
         const ws = r.wishes.filter(w => w.hidden && !w.voiced).map(w => `${w.id} — ${w.t}`);
         if (ws.length) wishes.push(`${P.name}: ${ws.join('; ')}`);

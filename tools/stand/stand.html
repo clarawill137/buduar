@@ -59,6 +59,8 @@ const ROUTES = [
 ];
 const route = (messages) => {
   window.__asked.push(messages);
+  const own = window.__route?.(messages);
+  if (own) return JSON.stringify(own);
   const sys = String(messages[0]?.content || '');
   const r = ROUTES.find(([k]) => sys.includes(k));
   return JSON.stringify(r ? r[1]() : {});
