@@ -10,6 +10,7 @@ import * as S from './store.js';
 import * as AI from './ai.js';
 import * as R from './rcore.js';
 import * as RU from './rui.js';
+import * as RL from './rules.js';
 import { str, txt, arr, num, clamp, esc, norm, short, plural, similar } from './kit.js';
 import { KINKS, CATS, LIMITS, STYLES, PRESETS, PHASES, TONES, STATES, ROLES, WITH, MODE_ICOS, TAG_COLORS, LIFE_ST, LIFE_BEH, catKink, limitById, styleById, catName, toneName, phaseName } from './catalog.js';
 import { rlimitById, rwhenName, RSTATES } from './rcatalog.js';
@@ -39,7 +40,9 @@ const HELP = {
     base: ['Основа', 'Стабильный минимум: держится всегда, пока идёт интим. Стиль — как он по умолчанию. «Никогда» уходит модели в самый конец промпта и сверяется сторожем под постом. «Только если» снимается только её прямой просьбой в посте.'],
     kinks: ['Фетиши', 'У каждого: да / может / фантазия / нет; сила — насколько заметно в ответе (это не шанс!); частота — кубик перед ответом; когда — фазы Life и вайбы. ⏸ — пауза: лежит в профиле, но кубик его не трогает. Сколько уходит за ответ — лимит в «Профиле» или общий в ⚙.'],
     modes: ['Вайбы', 'Флирт, искра или свой — у каждого вне постели. Своего состояния у Будуара нет: вайб горит, когда это говорит Life — состояние во «Внутри» (Летописец ставит сам по постам, или ты руками) и «Поведение на сцену» в Пульте мастера (ставишь ты). Здесь к вайбу — только его: «как это у него» и фетиши, которые кубиком всплывают, пока он горит. Секс, прелюдию и «после» ведёт Life — это не вайбы. Общие заметки сцены с шансом — в Life → Правила сцены.'],
-    pult: ['Пульт сцены', 'Фетиш: тап — 🔥 в фокус (без броска), ещё тап — 🚫 сегодня нет, ещё — как обычно; ± — сила на эту сцену. 🔕 — в этом чате ему от Будуара только границы. Вайбы (флирт, искра) тут только видно — ставит их Life: «Внутри» и «Поведение на сцену».'],
+    // 0.6
+    rules: ['Правила в сексе', 'Граница — чего не бывает никогда; правило — что обязано быть: согласие, стоп-слово, забота после. Список один на всех людей, чаты и эпохи. Уходит модели в самый конец промпта, после границ, пока идёт секс — и уже в тот ответ, к которому ведёт твой пост. Главнее пресета, оттенка, фетишей и кубика. Если для правила нужно твоё «да», а в посте его нет, — он спрашивает и отдаёт ход тебе, за тебя не отвечает. Летописец сверяет пост: правило пропущено — чип под постом, тап — «Поправить». Тап по правилу — чьё оно и когда; ⏸ — пауза.'],
+    pult: ['Пульт сцены', 'Фетиш: тап — 🔥 в фокус (без броска), ещё тап — 🚫 сегодня нет, ещё — как обычно; ± — сила на эту сцену. 🔕 — в этом чате ему от Будуара только границы и правила. Вайбы (флирт, искра) тут только видно — ставит их Life: «Внутри» и «Поведение на сцену».'],
     lib: ['Все профили', 'Все люди и эпохи из файла Будуара, не только из этого чата. Тап — открыть и править; ⋯ — в этот чат, файл, аватар, удалить. Копия всего — файлом внизу.'],
     tags: ['Теги', 'Свои метки цветом — на профили и фетиши. Тап по тегу в списке — фильтр. 🏷 — переименовать, перекрасить, убрать.'],
     limit: ['Фетишей за ответ', 'Сколько его фетишей уходит в один ответ. «Общий» — из ⚙. 0 — кубик молчит, идёт только то, что ты взвела в пульте (фокус, «впервые»). Границы уходят всегда.'],
@@ -175,12 +178,25 @@ export function chat() {
     if (!Array.isArray(sc.r.cue)) sc.r.cue = [];
     if (sc.r.first === undefined) sc.r.first = null;
     if (sc.r.ch === undefined) sc.r.ch = null;
+    if (sc.askAt === undefined) { sc.askAt = null; sc.go = false; }   // 0.6: о чём просит её последний пост (lift, go) и какой это пост
     for (const x of ['guard', 'log', 'ind']) if (!s[x] || typeof s[x] !== 'object' || Array.isArray(s[x])) s[x] = {};
     delete s.mode;   // 0.2 держал свои «режимы» — в 0.3 вайбы горят по Life
     for (const x of ['extra', 'mute']) if (!Array.isArray(s[x])) s[x] = [];
     // сторож 0.1 лежал по номеру поста без свайпа — теперь по свайпу
     for (const [i, g] of Object.entries(s.guard)) if (g && Array.isArray(g.list)) s.guard[i] = { [c.chat?.[i]?.swipe_id ?? 0]: g };
     return s;
+}
+/**
+ * Сцена пульта вместе с тем, что её последний пост попросил прямо: «только если» снято (lift), ведёт к сексу (go).
+ * Держится, пока этот пост последний, — и на свайпах ответа тоже; её следующий пост — гаснет.
+ */
+export function sceneNow() {
+    const st = chat().scene;
+    const ch = ctx().chat || [];
+    let u = ch.length - 1;
+    while (u >= 0 && (!ch[u]?.is_user || ch[u]?.is_system)) u--;
+    const mine = u >= 0 && st.askAt === u;
+    return { ...st, lift: mine ? st.lift : [], go: mine && !!st.go };
 }
 let bt = 0;
 export function saveChat() {
@@ -237,6 +253,8 @@ export async function open(tab = '', who = '') {
     if (!A.hasChat?.()) { toast('info', 'Сначала открой чат'); return; }
     await S.load(cfg().file);
     if (tab === 'tender') tab = 'romance';   // 0.3 «💗 Нежность» — теперь крыло романтики
+    const rules = tab === 'rules';           // 0.6: 📜 — сразу список правил
+    if (rules) tab = 'passion';
     if (tab) { ui.tab = tab; if (ROM_TABS.includes(tab)) ui.wing = 'romance'; else if (!['lib', 'cfg'].includes(tab)) ui.wing = 'passion'; }
     const people = cast();
     if (who) { ui.who = canon(who); ui.key = ''; }
@@ -249,6 +267,7 @@ export async function open(tab = '', who = '') {
     const app = dlg.querySelector('#bd-app');
     app.classList.remove('on');
     requestAnimationFrame(() => requestAnimationFrame(() => app.classList.add('on')));
+    if (rules) rulesSheet();
 }
 export function close() {
     const dlg = document.getElementById('bd-dialog');
@@ -355,7 +374,7 @@ function profileCard(p) {
     const isUser = same(p.name, userName());
     const n = (s) => p.kinks.filter(k => k.state === s).length;
     return `<div class="bd-card bd-prof">
-        <div class="bd-prof-h">${avatarOf(p, 'md')}<div><b>${esc(p.name)}</b><small>${eraLabel(p.key) ? `🕰 ${esc(eraLabel(p.key))} · ` : ''}✅ ${n('yes')} · 🤔 ${n('maybe')} · ✨ ${n('fantasy')} · ⛔ ${p.base.hard.length}${p.max !== null ? ` · за ответ: ${p.max}` : ''}${muted ? ' · 🔕 в этом чате — только границы' : ''}</small>
+        <div class="bd-prof-h">${avatarOf(p, 'md')}<div><b>${esc(p.name)}</b><small>${eraLabel(p.key) ? `🕰 ${esc(eraLabel(p.key))} · ` : ''}✅ ${n('yes')} · 🤔 ${n('maybe')} · ✨ ${n('fantasy')} · ⛔ ${p.base.hard.length}${p.max !== null ? ` · за ответ: ${p.max}` : ''}${muted ? ' · 🔕 в этом чате — только границы и правила' : ''}</small>
             ${p.tags.length ? `<span class="bd-row wrap">${p.tags.map(tagById).filter(Boolean).map(tagPill).join('')}</span>` : ''}</div>
             <button class="bd-chip ghost sm" data-bd="prof-tog">${ui.profOpen ? 'свернуть' : '⚙ профиль'}</button></div>
         ${ui.profOpen ? `
@@ -425,6 +444,7 @@ function viewPassion(p) {
         <label class="bd-l">⚠ Только если</label>
         ${b.soft.map(x => `<div class="bd-soft"><span><b>${esc(x.t)}</b> — ${esc((x.cond || 'по прямой просьбе').replace(/\{\{user\}\}/g, short(userName())))}</span><button data-bd="soft-del" data-id="${x.id}">✕</button></div>`).join('')}
         <div class="bd-add2"><input class="bd-in" data-bd-new="soft-t" placeholder="что"><input class="bd-in" data-bd-new="soft-c" placeholder="когда можно"><button class="bd-btn" data-bd="soft-add">＋</button></div>
+        ${rulesBlock()}
         <label class="bd-l">Тело — всегда</label>
         <textarea class="bd-in" rows="2" data-bd-in="bodyNote" placeholder="что учитывать всегда: старая травма плеча, железная рука слева…">${esc(b.bodyNote)}</textarea>
         <div class="bd-auto"><b>Тело сегодня</b> <small>само из Life${cfg().body ? '' : ' — выключено в ⚙'}</small><div>${today.lines.length ? today.lines.map(esc).join('<br>') : '<span class="bd-hint">ничего особенного</span>'}</div></div>
@@ -468,6 +488,83 @@ function viewPassion(p) {
     </div>`;
 }
 
+// ───────────── 📜 правила в сексе (0.6): одни на всех, под границами; правятся списком или по одному ─────────────
+
+/**
+ * Чьё это имя в её списке: «Баки», «Bucky», «Баки Барнс» → имя из этого чата или из «📚 Все профили». Каждое слово должно
+ * быть этим именем: Life узнаёт человека и по первому слову, и правило «Баки всегда спрашивает» сошло бы за заголовок.
+ */
+function whoOf(t) {
+    const words = norm(t).split(' ').filter(Boolean);
+    if (!words.length || words.length > 3) return '';
+    const names = [...cast(), ...Object.values(S.get().profiles).map(p => p.name)];
+    const who = words.map(w => names.find(n => same(n, w)) || '');
+    return names.find(n => norm(n) === norm(t)) || (who.every(n => n && n === who[0]) ? who[0] : '');
+}
+/** Набранное, но не сохранённое (Safari закрыл вкладку посреди списка) — в браузере, до следующего раза. */
+const DRAFT = { rule: 'buduar_rule_draft', rules: 'buduar_rules_draft' };
+const draftGet = (k) => { try { return localStorage.getItem(DRAFT[k]) || ''; } catch { return ''; } };
+const draftSet = (k, v) => { try { if (v) localStorage.setItem(DRAFT[k], v); else localStorage.removeItem(DRAFT[k]); } catch { /* */ } };
+const ruleTags = (r) => [...r.who.map(short), ...r.when.map(id => RL.RULE_WHEN.find(w => w[0] === id)?.[1])].filter(Boolean).join(' · ');
+const RULES_SHOWN = 6;
+function rulesBlock() {
+    const list = S.get().rules;
+    const off = cfg().rulesOn === false;
+    const shown = ui.rulesAll || list.length <= RULES_SHOWN + 1 ? list : list.slice(0, RULES_SHOWN);
+    return `<label class="bd-l">📜 Правила в сексе ${helpBtn('rules')} <small>обязательно, одни на всех${off ? ' — выключены в ⚙' : ''}</small></label>
+        ${list.length ? `<div class="bd-rules">${shown.map((r, i) => { const g = ruleTags(r); return `${r.sec && r.sec !== shown[i - 1]?.sec ? `<small class="bd-rl-sec">${esc(r.sec)}</small>` : ''}<button class="bd-rl${r.on ? '' : ' off'}" data-bd="rl-open" data-id="${r.id}"><i>${r.on ? list.indexOf(r) + 1 : '⏸'}</i><span>${esc(r.t)}${g ? ` <small>${esc(g)}</small>` : ''}</span></button>`; }).join('')}</div>` : ''}
+        ${shown.length < list.length ? `<button class="bd-chip ghost sm" data-bd="rl-all">ещё ${list.length - shown.length}</button>` : ''}
+        <div class="bd-add2 bd-rl-add"><textarea class="bd-in" rows="2" data-bd-new="rule" placeholder="правило — или вставь сразу весь список">${esc(draftGet('rule'))}</textarea><button class="bd-btn" data-bd="rl-add" aria-label="Добавить">＋</button></div>
+        ${list.length ? '<div class="bd-row"><button class="bd-chip" data-bd="rl-list">📋 Править списком</button></div>' : ''}`;
+}
+/** Весь список одним текстом: переставить, вычеркнуть, дописать — как в заметках. Сохраняется и по «Готово», и если просто закрыть. */
+function rulesSheet() {
+    const text = RL.rulesToText(S.get().rules);
+    const draft = draftGet('rules');
+    const back = !!draft.trim() && draft.trim() !== text.trim();
+    ui.sheet = { kind: 'rules' };
+    openSheet('📜 Правила в сексе', `${back ? '<div class="bd-warn">Вернула набранное в прошлый раз — оно не успело сохраниться.</div>' : ''}<div class="bd-hint">Каждая строка — правило. Номера и тире сниму сама. Заголовком можно сказать когда («До:», «Во время:», «После:») и чьё («${esc(short(cast().find(n => !same(n, userName())) || 'Баки'))}:»). ⏸ в начале — на паузе.</div>
+        <textarea class="bd-in bd-rl-text" rows="12" data-bd-new="rules" data-was="${esc(text)}" placeholder="Активное согласие на каждом этапе&#10;…">${esc(back ? draft : text)}</textarea>
+        <div class="bd-actions"><button class="bd-btn primary wide" data-bd="sheet-close">Готово</button></div>`);
+}
+/** Лист закрывается — забрать, что в нём набрано (на айфоне поле само об этом не говорит). */
+function takeRules() {
+    const box = document.querySelector('#bd-app .bd-sheet [data-bd-new="rules"]');
+    if (box && box.value.trim() !== box.dataset.was.trim()) {
+        const d = S.get();
+        const next = RL.applyRulesList(d.rules, RL.parseRules(box.value, { whoOf }));
+        if (next.length || !d.rules.length || confirm(`Убрать все правила (${d.rules.length})?`)) {
+            d.rules = next;
+            box.dataset.was = box.value;
+            changed();
+            toast('success', next.length ? `📜 Правил: ${next.length}` : 'Правил больше нет');
+        }
+    }
+    if (box) draftSet('rules', '');
+    const one = document.querySelector('#bd-app .bd-sheet [data-bd-rl="t"]');
+    if (one) ruleText(one.value);
+}
+function ruleText(v) {
+    const r = ui.sheet?.kind === 'rule' ? S.get().rules.find(x => x.id === ui.sheet.id) : null;
+    const t = RL.fixRule({ t: v })?.t;
+    if (!r || !t || t === r.t) return;
+    r.t = t;
+    changed();
+}
+function ruleSheet(id, again = false) {
+    const r = S.get().rules.find(x => x.id === id);
+    if (!r) return;
+    ui.sheet = { kind: 'rule', id };
+    const people = [...new Set([...cast(), ...r.who])];
+    sheetSet('📜 Правило', `<textarea class="bd-in" rows="4" data-bd-rl="t">${esc(r.t)}</textarea>
+        <label class="bd-check"><input type="checkbox" data-bd-rl="on" ${r.on ? 'checked' : ''}> в силе <small>выкл — ⏸ пауза: лежит в списке, модели не уходит</small></label>
+        <label class="bd-l">Чьё</label>
+        <div class="bd-row wrap">${chip(!r.who.length, 'rl-who', 'data-v=""', 'всех')}${people.map(n => chip(r.who.includes(n), 'rl-who', `data-v="${esc(n)}"`, esc(short(n)))).join('')}</div>
+        <label class="bd-l">Когда</label>
+        <div class="bd-row wrap">${chip(!r.when.length, 'rl-when', 'data-v=""', 'вся сцена')}${RL.RULE_WHEN.map(([v, l]) => chip(r.when.includes(v), 'rl-when', `data-v="${v}"`, l)).join('')}</div>
+        <div class="bd-actions"><button class="bd-btn danger" data-bd="rl-del">Удалить</button><button class="bd-btn primary" data-bd="sheet-close">Готово</button></div>`, again);
+}
+
 function kinkCard(k, p, pn) {
     const c = catKink(k.k);
     const [, sl, si] = stLabel(k.state);
@@ -503,6 +600,7 @@ export function openSheet(title, html) {
 export function closeSheet() {
     const h = sheetHost();
     if (!h?.classList.contains('on')) return false;
+    try { takeRules(); } catch (e) { console.warn('[Будуар] правила', e); }
     h.classList.remove('in');
     const g = sheetGen;
     setTimeout(() => { if (g !== sheetGen) return; h.classList.remove('on'); h.innerHTML = ''; }, 200);
@@ -520,6 +618,7 @@ function repaintSheet() {
     else if (s?.kind === 'prof') profSheet(s.key, true);
     else if (s?.kind === 'rcard') RU.cardSheet(s.key, s.id, true);
     else if (s?.kind === 'rlimit') RU.limitSheet(true);
+    else if (s?.kind === 'rule') ruleSheet(s.id, true);
 }
 function sheetSet(title, html, again) {
     if (again && ui.sheet) { const b = document.querySelector('#bd-app .bd-sheet-b'); if (b) { const y = b.scrollTop; b.innerHTML = html; b.scrollTop = y; return b; } }
@@ -669,6 +768,13 @@ function vibeRow(n) {
     return `<div class="bd-vibe"><span>${ids.length ? ids.map(id => `${esc(modeIco(id))} ${esc(modeName(id))}`).join(' · ') : '◦ без вайба'}</span><small>Life: ${sig.length ? esc(sig.map(lifeLabel).join(', ')) : 'ничего'}</small></div>`;
 }
 
+/** 📜 в шапке пульта: сколько правил в силе у тех, кто в сцене; тап — список. */
+function rulesChip(people) {
+    const all = S.get().rules.length;
+    const n = cfg().rulesOn === false ? 0 : RL.rulesFor(S.get().rules, people).length;
+    return chip(false, 'rl-go', '', all ? `📜 правила · ${n}` : '📜 правила', 'sm ghost');
+}
+
 /** Что ушло модели в последний ответ и что пост поменял. */
 function lastHtml() {
     const ch = ctx().chat || [];
@@ -680,6 +786,7 @@ function lastHtml() {
     const r = chat().ind?.[i]?.[sw];
     const L = chat().log?.[i]?.[sw];
     const rows = [];
+    if (r?.rules) rows.push(`<div>📜 правила в сексе — ${num(r.rules, 0)} <small>в самом конце промпта</small></div>`);
     for (const x of arr(r?.picks)) rows.push(`<div>🎲 <b>${esc(short(x.who))}</b> — ${esc(x.name)} <small>${x.focus ? 'взвела в пульте' : x.first ? 'впервые' : x.hint ? `намёк вне постели, кубик ${x.roll}` : `кубик ${x.roll} из ${x.ch}`}${x.mode ? ` · ${esc(modeIco(x.mode))}` : ''}</small></div>`);
     for (const [key, ids0] of Object.entries(r?.modes || {})) { const ids = Array.isArray(ids0) ? ids0 : ids0 ? [ids0] : []; if (!ids.length) continue; rows.push(`<div>${ids.map(id => esc(modeIco(id))).join('')} <b>${esc(short(S.get().profiles[key]?.name || key))}</b> — ${esc(ids.map(modeName).join(', '))} <small>по Life — модель знала, как это у него</small></div>`); }
     for (const e of arr(L?.on ? L.list : [])) {
@@ -698,8 +805,8 @@ export function pultHtml(compact = false) {
     const people = scenePeople(hot);
     const mute = arr(chat().mute);
     const out = [];
-    const capped = mood.tone ? C.capTone(mood.tone, { manual: !!mood.toneManual, people: people.map(n => ({ p: prof(n, false) })), scene: st, settings: cfg() }) : '';
-    out.push(`<div class="bd-pult-h"><span>${hot ? `🔥 ${esc(phaseName(ph))}` : mood.bondOn ? '💗 близость' : '◦ вне постели'}</span>${mood.tone ? `<span>оттенок: ${esc(toneName(mood.tone))}${capped && capped !== mood.tone ? ` → <b>${esc(toneName(capped))}</b> (колпак основы)` : ''}</span>` : ''}${!compact ? `${helpBtn('pult')}<button class="bd-chip ghost sm" data-bd="p-reset">сбросить сцену</button>` : ''}</div>`);
+    const capped = mood.tone ? C.capTone(mood.tone, { manual: !!mood.toneManual, people: people.map(n => ({ p: prof(n, false) })), scene: sceneNow(), settings: cfg() }) : '';
+    out.push(`<div class="bd-pult-h"><span>${hot ? `🔥 ${esc(phaseName(ph))}` : mood.bondOn ? '💗 близость' : '◦ вне постели'}</span>${mood.tone ? `<span>оттенок: ${esc(toneName(mood.tone))}${capped && capped !== mood.tone ? ` → <b>${esc(toneName(capped))}</b> (колпак основы)` : ''}</span>` : ''}${rulesChip(people)}${!compact ? `${helpBtn('pult')}<button class="bd-chip ghost sm" data-bd="p-reset">сбросить сцену</button>` : ''}</div>`);
     for (const n of people) {
         const p = prof(n, false);
         const isUser = same(n, userName());
@@ -713,7 +820,7 @@ export function pultHtml(compact = false) {
         const fo = p ? arr(st.focus[p.key]) : [];
         const of = p ? arr(st.off[p.key]) : [];
         const av = p && !compact ? availNow(n, p, ph, mood, st) : null;
-        out.push(`<div class="bd-pult-p${muted ? ' muted' : ''}"><div class="bd-pult-n">${avatar(n, 'xs')}<b>${esc(short(n))}</b>${!isUser ? chip(muted, 'p-mute', `data-key="${esc(key)}"`, muted ? '🔕 без Будуара' : '🔔', 'sm ghost') : ''}<small>${muted ? 'в этом чате ему уходят только границы' : av ? `доступно сейчас: ${av.n} · за ответ до ${av.lim}` : 'тап: 🔥 в фокус → 🚫 сегодня нет → как обычно'}</small></div>
+        out.push(`<div class="bd-pult-p${muted ? ' muted' : ''}"><div class="bd-pult-n">${avatar(n, 'xs')}<b>${esc(short(n))}</b>${!isUser ? chip(muted, 'p-mute', `data-key="${esc(key)}"`, muted ? '🔕 без Будуара' : '🔔', 'sm ghost') : ''}<small>${muted ? 'в этом чате ему уходят только границы и правила' : av ? `доступно сейчас: ${av.n} · за ответ до ${av.lim}` : 'тап: 🔥 в фокус → 🚫 сегодня нет → как обычно'}</small></div>
             ${mr}
             ${kk.length ? `<div class="bd-row wrap">${kk.map(k => {
                 const s = fo.includes(k.id) ? 'focus' : of.includes(k.id) ? 'off' : '';
@@ -850,7 +957,7 @@ function libCard(p, here) {
     return `<div class="bd-libc" data-q="${esc(q)}"${hide ? ' hidden' : ''}><button class="bd-libc-m" data-bd="lib-open" data-key="${esc(p.key)}">${avatarOf(p)}<span class="bd-libc-t"><b>${esc(p.name)}</b><small>${eraLabel(p.key) ? `🕰 ${esc(eraLabel(p.key))}` : 'основная ролка'}${here ? ' · <i>в этом чате</i>' : ''}</small><small>✅ ${n('yes')} · 🤔 ${n('maybe')} · ✨ ${n('fantasy')} · ⛔ ${p.base.hard.length} · 💗 ${p.romance.cards.length}${p.max !== null ? ` · за ответ ${p.max}` : ''}</small>${tags.length ? `<span class="bd-row wrap">${tags.map(tagPill).join('')}</span>` : ''}</span></button><button class="bd-x sm" data-bd="lib-more" data-key="${esc(p.key)}" aria-label="Ещё">⋯</button></div>`;
 }
 function filesCard() {
-    return `<div class="bd-card">${sec('Копия файлом', 'всё целиком: профили (страсть и романтика), вайбы, теги, фантазии и мечты')}
+    return `<div class="bd-card">${sec('Копия файлом', 'всё целиком: профили (страсть и романтика), правила, вайбы, теги, фантазии и мечты')}
         <div class="bd-actions"><button class="bd-btn" data-bd="all-export">⬇ Скачать всё</button><button class="bd-btn" data-bd="all-import">⬆ Загрузить и слить</button><button class="bd-btn danger" data-bd="all-replace">Заменить всё из файла</button></div>
         <div class="bd-hint">«Слить» — новое добавится, своё не тронется. «Заменить» — сначала кладу на сервер копию нынешнего (<code>${esc(cfg().file.replace(/\.json$/, ''))}.before-import.json</code>), потом заменяю.</div></div>`;
 }
@@ -941,6 +1048,8 @@ function viewCfg() {
         ${sec('Как работает')}
         ${tog('guard', '⚠ Сторож границ под постом', 'Летописец сверяет пост с «никогда»')}
         ${tog('guardRe', 'Страховка по словам', 'удушье, пощёчина, кровь, связанные руки — регексом')}
+        ${tog('rulesOn', '📜 Правила в сексе уходят модели', 'выкл — лежат в списке, но молчат')}
+        ${tog('rulesGuard', '📜 Сторож правил', 'пропущено — чип под постом; работает вместе со сторожем границ')}
         ${tog('cap', 'Колпак на оттенок Life', 'авто «жёстко/зло» при «без грубости» → стиль основы')}
         ${tog('body', 'Тело сегодня', 'срок, раны, рука, Камни')}
         ${tog('trig', 'Триггеры → границы')}
@@ -1042,11 +1151,16 @@ export function paint(el, id) {
     if (!list.length || list.every(x => x.done)) { old?.remove(); return; }
     const live = list.filter(x => !x.done);
     const open = ui.open.has(id);
+    const all = (xs, k) => xs.every(x => x.kind === k);
+    const by = (x) => (x.who ? ` — ${esc(short(x.who))}` : '');
+    // 0.6: граница — «такого не бывает», правило — «это обязано быть»; вперемешку — у каждого своё слово
+    const word = (x) => (x.kind === 'rom' ? 'никогда' : x.kind === 'rule' ? 'пропущено правило' : 'граница');
+    const mixed = live.some(x => word(x) !== word(live[0]));
     const html = !open
-        ? `<div class="bd-guard${live.every(x => x.kind === 'rom') ? ' rom' : ''}"><button class="bd-guard-chip" data-bd="gd-open" data-mes="${id}">⚠ <b>${live.every(x => x.kind === 'rom') ? 'никогда:' : 'граница:'}</b> ${live.map(x => `${esc(x.lim)} — ${esc(short(x.who))}`).join(' · ')}</button></div>`
-        : `<div class="bd-guard open${list.every(x => x.kind === 'rom') ? ' rom' : ''}"><div class="bd-guard-h"><b>${list.every(x => x.kind === 'rom') ? '⚠ Нарушено «никогда»' : '⚠ Нарушена граница'}</b><button data-bd="gd-open" data-mes="${id}">свернуть</button></div>
-            ${list.map(x => `<div class="bd-guard-i${x.done ? ' done' : ''}"><div><b>${esc(x.lim)}</b> — ${x.kind === 'rom' ? '💗 никогда' : 'граница'} ${esc(short(x.who))}${x.src === 're' ? ' <small>(по словам)</small>' : ''}</div><q>${esc(x.q)}</q>
-            <div class="bd-row">${x.done ? '<span>✓ переписано</span>' : ui.busy.has(`g:${id}:${x.n}`) ? '<span>переписываю…</span>' : `<button class="bd-btn primary" data-bd="gd-fix" data-mes="${id}" data-n="${x.n}">Переписать без этого</button><button class="bd-btn ghost" data-bd="gd-no" data-mes="${id}" data-n="${x.n}">Не нарушение</button>`}</div></div>`).join('')}</div>`;
+        ? `<div class="bd-guard${all(live, 'rom') ? ' rom' : all(live, 'rule') ? ' rule' : ''}"><button class="bd-guard-chip" data-bd="gd-open" data-mes="${id}">${all(live, 'rule') ? '📜' : '⚠'} ${mixed ? '' : `<b>${word(live[0])}:</b> `}${live.map(x => `${mixed ? `${word(x)}: ` : ''}${esc(x.lim)}${by(x)}`).join(' · ')}</button></div>`
+        : `<div class="bd-guard open${all(list, 'rom') ? ' rom' : all(list, 'rule') ? ' rule' : ''}"><div class="bd-guard-h"><b>${all(list, 'rom') ? '⚠ Нарушено «никогда»' : all(list, 'rule') ? '📜 Пропущено правило' : list.some(x => x.kind === 'rule') ? '⚠ Границы и правила' : '⚠ Нарушена граница'}</b><button data-bd="gd-open" data-mes="${id}">свернуть</button></div>
+            ${list.map(x => `<div class="bd-guard-i${x.done ? ' done' : ''}"><div><b>${esc(x.kind === 'rule' ? x.t || x.lim : x.lim)}</b> — ${x.kind === 'rom' ? '💗 никогда' : x.kind === 'rule' ? '📜 правило' : 'граница'}${x.who ? `${x.kind === 'rule' ? ' ·' : ''} ${esc(short(x.who))}` : ''}${x.src === 're' ? ' <small>(по словам)</small>' : ''}</div><q>${esc(x.q)}</q>
+            <div class="bd-row">${x.done ? '<span>✓ переписано</span>' : ui.busy.has(`g:${id}:${x.n}`) ? '<span>переписываю…</span>' : `<button class="bd-btn primary" data-bd="gd-fix" data-mes="${id}" data-n="${x.n}">${x.kind === 'rule' ? 'Поправить' : 'Переписать без этого'}</button><button class="bd-btn ghost" data-bd="gd-no" data-mes="${id}" data-n="${x.n}">${x.kind === 'rule' ? 'Всё в порядке' : 'Не нарушение'}</button>`}</div></div>`).join('')}</div>`;
     const sig = String(html.length) + live.length;
     if (old && old.dataset.sig === sig) return;
     old?.remove();
@@ -1240,7 +1354,7 @@ async function handle(act, el, root) {
             const st = chat();
             const key = el.dataset.key;
             st.mute = st.mute.includes(key) ? st.mute.filter(x => x !== key) : [...st.mute, key];
-            toast('info', st.mute.includes(key) ? '🔕 В этом чате ему от Будуара — только границы' : '🔔 Снова шлю всё');
+            toast('info', st.mute.includes(key) ? '🔕 В этом чате ему от Будуара — только границы и правила' : '🔔 Снова шлю всё');
             chatChanged();
             return;
         }
@@ -1255,6 +1369,33 @@ async function handle(act, el, root) {
         case 'hard-del': { const p = cur(); p.base.hard = p.base.hard.filter(h => h.id !== id); changed(); return; }
         case 'soft-add': { const t = val('[data-bd-new="soft-t"]', root); if (!t) return; cur().base.soft.push({ id: `s${Date.now().toString(36)}`, t, cond: val('[data-bd-new="soft-c"]', root) }); changed(); return; }
         case 'soft-del': { const p = cur(); p.base.soft = p.base.soft.filter(x => x.id !== id); changed(); return; }
+        // 📜 правила в сексе
+        case 'rl-go': await open('rules'); return;
+        case 'rl-list': rulesSheet(); return;
+        case 'rl-all': ui.rulesAll = true; render(); return;
+        case 'rl-add': {
+            const box = root.querySelector('[data-bd-new="rule"]');
+            if (!box?.value.trim()) return;
+            const n = RL.addRules(d, RL.parseRules(box.value, { whoOf }));
+            draftSet('rule', '');
+            box.value = '';
+            changed();
+            toast(n ? 'success' : 'info', n > 1 ? `📜 Добавила: ${n}` : n ? '📜 Правило в списке' : 'Такое правило уже есть');
+            return;
+        }
+        case 'rl-open': ruleSheet(id); return;
+        case 'rl-who': case 'rl-when': {
+            const r = d.rules.find(x => x.id === ui.sheet?.id);
+            if (!r) return;
+            takeRules();
+            const f = act === 'rl-who' ? 'who' : 'when';
+            const v = el.dataset.v;
+            r[f] = !v ? [] : r[f].includes(v) ? r[f].filter(x => x !== v) : [...r[f], v];
+            changed();
+            repaintSheet();
+            return;
+        }
+        case 'rl-del': { const rid = ui.sheet?.id; if (!confirm('Удалить правило?')) return; d.rules = d.rules.filter(x => x.id !== rid); ui.sheet = null; closeSheet(); changed(); return; }
         case 'wish-add': { const t = val('[data-bd-new="wish"]', root); if (!t) return; cur().wishes.push({ id: `w${Date.now().toString(36)}`, t, hidden: true, voiced: false, mes: null }); changed(); return; }
         case 'wish-del': { const p = cur(); p.wishes = p.wishes.filter(x => x.id !== id); changed(); return; }
         case 'wish-kink': { const p = cur(); const w = p.wishes.find(x => x.id === id); if (w) { C.addCustom(p, str(w.t, 50), { state: 'fantasy', text: w.t, src: 'wish' }); p.wishes = p.wishes.filter(x => x !== w); toast('success', 'В фетишах — фантазией: первый раз можно взвести в пульте'); changed(); } return; }
@@ -1565,6 +1706,7 @@ function filterNow(scope, q) {
 
 export function onInput(ev) {
     const el = ev.target;
+    if (DRAFT[el.dataset.bdNew]) { draftSet(el.dataset.bdNew, el.value); return; }
     if (el.dataset.bdQ) {
         const scope = el.dataset.bdQ;
         if (scope === 'kinks') {
@@ -1613,6 +1755,12 @@ export function onChange(ev) {
         for (const k of path.slice(0, -1)) o = o[k];
         o[path[path.length - 1]] = txt(el.value);
         changed(false);
+        return;
+    }
+    if (el.dataset.bdRl) {
+        const r = d.rules.find(x => x.id === ui.sheet?.id);
+        if (!r) return;
+        if (el.dataset.bdRl === 'on') { r.on = !!el.checked; changed(); } else ruleText(el.value);
         return;
     }
     if (el.dataset.bdK) {
@@ -1667,7 +1815,7 @@ export function onChange(ev) {
         saveCfg();
         try { A?.updatePrompt?.(); } catch { /* */ }
         if (k === 'guard') paintAll();
-        if (k === 'modesOn') renderSoon();
+        if (k === 'modesOn' || k === 'rulesOn') renderSoon();
     }
 }
 
@@ -1716,7 +1864,7 @@ async function machine() {
     try {
         if (!AI.has18(cfg())) throw new Error('Фетиш-машина крутится на Гроке: выбери его профиль в ⚙');
         const about = await AI.aboutOf(A, p.name, { intim: true, max: 7000 });
-        const j = await AI.askJson18(C.machineMessages({ who: p.name, about, p, partner: pn, pp: pn ? prof(pn, false) : null, vibes: m.vibes, n: m.n, era: eraLabel(p.key) }), cfg().tokens18, cfg(), { what: 'фетиш-машина', check: (x) => Array.isArray(x?.cards) && x.cards.length });
+        const j = await AI.askJson18(C.machineMessages({ who: p.name, about, p, partner: pn, pp: pn ? prof(pn, false) : null, vibes: m.vibes, n: m.n, era: eraLabel(p.key), rules: S.get().rules }), cfg().tokens18, cfg(), { what: 'фетиш-машина', check: (x) => Array.isArray(x?.cards) && x.cards.length });
         const cards = C.parseMachine(j, { dice: m.dice }).filter(c => !p.kinks.some(k => norm(k.name) === norm(c.k.name)));
         m.cards = [...cards, ...m.cards].slice(0, 18);
         if (!cards.length) toast('info', 'Машина повторилась — крутани ещё');
@@ -1733,7 +1881,10 @@ async function guardFix(i, n) {
     paintAll();
     try {
         const p = Object.values(S.get().profiles).find(y => same(y.name, x.who));
-        if (x.kind === 'rom') {
+        if (x.kind === 'rule') {
+            const un = short(userName());
+            await A.fix.quote(i, x.q, `Здесь пропущено обязательное правило их секса: «${x.t || x.lim}». Перепиши абзац так, чтобы оно было выполнено, — делом, взглядом или короткой репликой, в характере, не лекцией и не остановкой сцены. За ${un} слов и решений не придумывай. Остальное сохрани — события, темп, чувства, реплики, разметку.`, x.who || undefined);
+        } else if (x.kind === 'rom') {
             const rs = p ? R.RSTYLES.find(z => z.id === p.romance.base.style) : null;
             const lim = p?.romance.base.hard.find(h => h.id === x.hid);
             const d0 = lim ? (rlimitById(lim.k)?.d || lim.t) : '';

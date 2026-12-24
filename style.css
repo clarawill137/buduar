@@ -83,6 +83,17 @@ select.bd-in { appearance: none; -webkit-appearance: none; }
 .bd-tag button, .bd-soft button, .bd-ex button, .bd-wish button, .bd-g button { border: 0; background: none; color: var(--bd-dim); font-size: 13px; padding: 2px 6px; }
 .bd-soft, .bd-ex, .bd-wish { display: flex; align-items: flex-start; gap: 6px; padding: 7px 4px; border-bottom: 1px dashed var(--bd-line); font-size: 14px; }
 .bd-soft span, .bd-ex span, .bd-wish span { flex: 1; }
+/* 📜 правила в сексе (0.6) */
+.bd-rules { display: flex; flex-direction: column; margin: 2px 0 4px; }
+.bd-rl { display: flex; align-items: baseline; gap: 9px; width: 100%; text-align: left; padding: 8px 4px; border: 0; border-bottom: 1px dashed var(--bd-line); background: none; font-size: 14px; }
+.bd-rl i { flex: 0 0 18px; font-style: normal; font-size: 12px; text-align: right; color: var(--bd-rose2); }
+.bd-rl span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bd-rl small { color: var(--bd-dim); font-size: 12px; white-space: nowrap; }
+.bd-rl.off span { opacity: .5; }
+.bd-rl:active { background: rgba(var(--lf-rose-rgb, 217, 104, 123), .12); }
+.bd-rl-sec { display: block; margin: 10px 4px 2px; color: var(--bd-rose2); font-size: 12px; }
+.bd-rl-add { align-items: flex-end; margin: 6px 0 8px; }
+.bd-rl-text { min-height: 42vh; line-height: 1.5; }
 /* ⭐ образец из поста */
 .bd-ln-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; }
 .bd-ln { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 13px; border: 1px solid var(--bd-line2); background: var(--bd-card2); color: var(--bd-text); font: inherit; font-size: 14px; }
@@ -172,6 +183,10 @@ select.bd-in { appearance: none; -webkit-appearance: none; }
 .bd-f { display: flex; align-items: center; gap: 8px; }
 .bd-f > span { flex: 0 0 96px; font-size: 12px; color: var(--bd-dim); line-height: 1.2; }
 .bd-f .bd-in { flex: 1; min-width: 0; }
+/* два поля в ряд («Тело к телу»): подпись над полем — на айфоне иначе вылезало за экран */
+.bd-add2 > .bd-f { flex: 1; min-width: 0; flex-direction: column; align-items: stretch; gap: 0; }
+.bd-add2 > .bd-f > span { flex: none; }
+.bd-add2 > .bd-f select.bd-in { flex: none; width: 100%; }
 .bd-move { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px dashed var(--bd-line); }
 .bd-move > div { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .bd-move small { color: var(--bd-dim); font-size: 12px; }
@@ -279,6 +294,9 @@ select.bd-in { appearance: none; -webkit-appearance: none; }
 .bd-lrow b { text-align: center; font-weight: 400; }
 .bd-lrow.miss b { color: #f0c27a; }
 .bd-guard.rom .bd-guard-chip { border-color: rgba(227, 143, 174, .55); background: rgba(227, 143, 174, .1); color: #f6cfdc; }
+.bd-guard.rule .bd-guard-chip { border-color: rgba(230, 196, 107, .5); background: rgba(230, 196, 107, .1); color: #f3dfae; }
+.bd-guard.rule.open { border-color: rgba(230, 196, 107, .45); background: rgba(38, 30, 12, .55); }
+.bd-guard.rule.open q { color: #f0e2c4; }
 .bd-ln.rom.near { border-color: #e38fae; background: rgba(227, 143, 174, .12); }
 .lf-sheet .bd-pult.rom .bd-chip, .lf-trk-body .bd-pult.rom .bd-chip { --bd-wine: var(--lf-plum, #55264a); --bd-rose: var(--lf-blush, #e38fae); }
 

@@ -8,6 +8,8 @@
 // 0.4 (её «Как пульт близости и будуар, нужно такое же для романтики», 12.12.2026): 💗 романтика — своя основа,
 // карточки с силой и «когда», ступени, сторож, химия, машина, пульт; моменты (на чувствах, свидание, после ссоры…)
 // — по Life. Плитка «💌 Романтика» в Пульте Life, чипы — в листе «💗 Пульт романтики».
+// 0.6 (её «кроме границ нужен еще список обязательных „правил в сексе“», 24.12.2026): 📜 правила — rules.js; уходят после
+// всех границ, самыми последними, и уже в тот ответ, к которому ведёт её пост.
 
 import * as C from './core.js';
 import * as R from './rcore.js';
@@ -15,6 +17,7 @@ import * as RU from './rui.js';
 import * as S from './store.js';
 import * as U from './ui.js';
 import * as F from './fit.js';
+import { rulesFor } from './rules.js';
 import { arr, str, esc, short } from './kit.js';
 
 const ID = 'buduar';
@@ -75,19 +78,22 @@ function trustOf(a, b) {
     try { const r = api?.senses?.rel?.(a, b); return Number.isFinite(r?.trust) ? r.trust : null; } catch { return null; }
 }
 
+const moodNow = () => { try { return api?.senses?.mood?.() || {}; } catch { return {}; } };
+const heatNow = () => { try { const h = api?.chatMeta?.()?.heat?.cur; return h ? { live: true, phase: h.phase || 'act' } : null; } catch { return null; } };
+
 function build() {
-    const mood = (() => { try { return api?.senses?.mood?.() || {}; } catch { return {}; } })();
-    const heat = (() => { try { const h = api?.chatMeta?.()?.heat?.cur; return h ? { live: true, phase: h.phase || 'act' } : null; } catch { return null; } })();
+    const mood = moodNow();
+    const heat = heatNow();
     const hot = C.phaseNow(mood, heat) !== 'out';
     const people = peopleFor(hot);
     const sn = senses(people.map(p => p.name));
     let where = 'home';
     try { const loc = String(api?.worldState?.()?.scene?.location || ''); where = /кафе|ресторан|бар|улиц|парк|офис|база|штаб|приём|гала|магазин|cafe|bar|street|office/i.test(loc) ? 'public' : 'home'; } catch { /* */ }
-    const st = U.chat().scene;
+    const st = U.sceneNow();
     const d = S.get();
     const out = C.buildPrompt({
         people, mood, heat, scene: st, body: sn.body, facts: sn.facts, trig: sn.trig, trust: trustOf, where,
-        fantasies: d.fantasies, modes: d.modes, settings: cfg(), userName: U.userName(),
+        fantasies: d.fantasies, modes: d.modes, rules: d.rules, settings: cfg(), userName: U.userName(),
     });
     // 0.5: тело к телу — кубики сцены (размер, теснота, первый раз), один раз на сцену Life
     try {
@@ -116,6 +122,7 @@ function build() {
         out.rrolls = ro.rolls;
         out.rmoments = ro.moments;
     } catch (e) { console.warn('[Будуар] романтика', e); }
+    out.end = [out.end, out.rules.text].filter(Boolean).join('\n');   // правила — последними: пресет велит «без check-ins», спор решает конец
     return out;
 }
 
@@ -127,15 +134,20 @@ function setEnd(text) {
 function prompt(type) {
     if (!cfg().on || !S.isReady() || !api?.hasChat?.() || type === 'quiet' || type === 'impersonate') { if (type !== 'quiet') setEnd(''); return ''; }
     const fresh = typeof type === 'string' && type && type !== 'continue';
-    if (!fresh && last) { setEnd(last.end); return last.life; }
+    if (!fresh && last) {
+        // «🌒 раскрыть» и «⤓ продолжить»: до постели дошёл сам прошлый ответ — границ и правил он ещё не видел
+        if (last.phase === 'out' && C.phaseNow(moodNow(), heatNow()) !== 'out') { try { const now = build(); last.end = now.end; last.phase = now.phase; } catch (e) { console.warn('[Будуар] границы к продолжению', e); } }
+        setEnd(last.end);
+        return last.life;
+    }
     let out;
     try { out = build(); } catch (e) { console.warn('[Будуар] заметка', e); setEnd(''); return ''; }
     last = out;
     setEnd(out.end);
     if (fresh) {
         out.fresh = true;   // что ушло модели — запишу к посту, когда он придёт (MESSAGE_RECEIVED)
-        const st = U.chat().scene;
-        if (st.cue.length || st.lift.length || st.r.cue.length) { st.cue = []; st.lift = []; st.r.cue = []; U.saveChat(); }
+        const st = U.chat().scene;   // её прямая просьба (lift) не гаснет: она про этот пост, и новый вариант ответа — на него же
+        if (st.cue.length || st.r.cue.length) { st.cue = []; st.r.cue = []; U.saveChat(); }
     }
     return out.life;
 }
@@ -150,7 +162,7 @@ function onReceived(id, type) {
     last.fresh = false;
     const sw = m.swipe_id ?? 0;
     const d = S.get();
-    const rec = { ...C.recMark(m, sw), at: Date.now(), picks: [], rpicks: [], modes: { ...(last.modes || {}) }, rmoments: { ...(last.rmoments || {}) } };
+    const rec = { ...C.recMark(m, sw), at: Date.now(), picks: [], rpicks: [], rules: last.rules?.n || 0, modes: { ...(last.modes || {}) }, rmoments: { ...(last.rmoments || {}) } };
     for (const [key, r] of Object.entries(last.rolls || {})) {
         const who = d.profiles[key]?.name || key;
         for (const x of arr(r.pick)) rec.picks.push({ who, key, kid: x.k.id, name: x.k.name, roll: x.roll, ch: x.ch, focus: !!x.e.focus, first: !!x.e.first, mode: arr(rec.modes[key]).find(id => x.k.modes.includes(id)) || '' });
@@ -181,10 +193,11 @@ function chron(i) {
     // 0.4: романтика — у тех, кто в сцене со своей парой (или в разлуке с ней); её «никогда» сторож сверяет всегда
     const rp = cfg().romOn !== false ? RU.romPeople().filter(P => P.partner && P.p && R.hasRomance(P.p)) : [];
     if (!hot && !hasWish && !rp.length) return null;
+    const rl = hot && cfg().rulesOn !== false && cfg().rulesGuard !== false && cfg().guard !== false ? rulesFor(S.get().rules, people.map(x => x.name)) : [];
     const P = hot ? people : people.map(x => ({ ...x, p: x.p ? { ...x.p, base: { ...x.p.base, hard: [] }, kinks: [] } : null }));
-    const input = C.guardInput(P, rp);
+    const input = C.guardInput(P, rp, rl);
     if (!input) return null;
-    return { key: '"bd": {"broke": [], "seen": [], "rseen": [], "voiced": []}', rule: C.GUARD_RULE, tokens: 260, input };
+    return { key: '"bd": {"broke": [], "seen": [], "rseen": [], "voiced": []}', rule: C.guardRule(rl.length > 0), tokens: rl.length ? 340 : 260, input };
 }
 
 function afterPost(i, j, m) {
@@ -208,7 +221,7 @@ function afterPost(i, j, m) {
     const d = S.get();
     const people = [...peopleFor(true), ...peopleFor(false)].filter((P, k, a) => a.findIndex(x => x.name === P.name) === k);
     const rp = cfg().romOn !== false ? RU.romPeople().filter(P => P.partner && P.p && R.hasRomance(P.p)) : [];
-    const res = C.guardApply({ post: msg.mes, j, people, rpeople: rp, settings: cfg() });
+    const res = C.guardApply({ post: msg.mes, j, people, rpeople: rp, rules: d.rules, settings: cfg() });
     const s = U.chat();
     const G = (s.guard[i] && !s.guard[i].list && typeof s.guard[i] === 'object') ? s.guard[i] : (s.guard[i] = {});
     if (res.broke.length) G[sw] = { list: res.broke, at: Date.now(), ...C.recMark(msg, sw) }; else delete G[sw];
@@ -245,7 +258,10 @@ function afterPost(i, j, m) {
     const gk = Object.keys(s.guard).map(Number).sort((a, b) => a - b);
     if (gk.length > 80) for (const k of gk.slice(0, gk.length - 80)) delete s.guard[k];
     U.saveChat();
-    if (res.broke.length) U.toast('warning', `⚠ граница в посте #${i}: ${res.broke.map(x => esc(x.lim)).join(', ')} — под постом можно переписать`, res.broke.every(x => x.kind === 'rom') ? '💌 Романтика' : '🌹 Будуар', { timeOut: 5000 });
+    const missed = res.broke.filter(x => x.kind === 'rule');
+    const crossed = res.broke.filter(x => x.kind !== 'rule');
+    if (crossed.length) U.toast('warning', `⚠ граница в посте #${i}: ${crossed.map(x => esc(x.lim)).join(', ')} — под постом можно переписать`, crossed.every(x => x.kind === 'rom') ? '💌 Романтика' : '🌹 Будуар', { timeOut: 5000 });
+    if (missed.length) U.toast('warning', `📜 правило пропущено в посте #${i}: ${missed.map(x => esc(x.lim)).join(', ')} — под постом можно поправить`, '🌹 Будуар', { timeOut: 5000 });
     if (toasts.length) U.toast('info', toasts.join('<br>'), '🌹 Будуар', { timeOut: 5000 });
     try { api?.updatePrompt?.(); } catch { /* */ }
     setTimeout(U.paintAll, 60);
@@ -316,6 +332,7 @@ function recs(i) {
     const out = [];
     const ind = s.ind?.[i]?.[sw];
     if (ind) {
+        if (ind.rules) out.push({ id: 'bdrl', g: 'Будуар', icon: 'shield', t: `ушло модели: правила в сексе — ${ind.rules}` });
         arr(ind.picks).forEach((x, n) => out.push({ id: `bdp${n}`, g: 'Будуар', icon: x.hint ? 'spark' : 'dice', t: `ушло модели: ${short(x.who)} — ${x.name}${x.focus ? ' (взвела в пульте)' : x.first ? ' (впервые)' : x.hint ? ` (намёк вне постели, кубик ${x.roll})` : ` (кубик ${x.roll} из ${x.ch})`}${x.mode ? ` · режим «${U.modeName(x.mode)}»` : ''}` }));
         for (const [key, ids0] of Object.entries(ind.modes || {})) { const ids = Array.isArray(ids0) ? ids0 : ids0 ? [ids0] : []; if (ids.length) out.push({ id: `bdm${key}`, g: 'Будуар', icon: 'flame', t: `${short(S.get().profiles[key]?.name || key)}: ${ids.map(id => U.modeName(id)).join(', ')} (по Life) — модель знала, как это у него` }); }
         arr(ind.rpicks).forEach((x, n) => out.push({ id: `bdr${n}`, g: 'Романтика', icon: 'heart', t: `ушло модели: ${short(x.who)} — ${x.name}${x.focus ? ' (взвела в пульте)' : x.first ? ' (впервые)' : ` (кубик ${x.roll} из ${x.ch})`}` }));
@@ -332,7 +349,7 @@ function recs(i) {
         });
     }
     const g = U.guardOf(i, m);
-    arr(g?.list).forEach((x, n) => { if (!x.off) out.push({ id: `bdg${n}`, g: x.kind === 'rom' ? 'Романтика' : 'Будуар', icon: 'triangle', t: `⚠ граница: ${x.lim} — ${short(x.who)}${x.done ? ' (переписано)' : ''}`, del: async () => { x.off = true; U.saveChat(); } }); });
+    arr(g?.list).forEach((x, n) => { if (!x.off) out.push({ id: `bdg${n}`, g: x.kind === 'rom' ? 'Романтика' : 'Будуар', icon: 'triangle', t: `${x.kind === 'rule' ? '📜 пропущено правило' : '⚠ граница'}: ${x.lim}${x.who ? ` — ${short(x.who)}` : ''}${x.done ? ' (переписано)' : ''}`, del: async () => { x.off = true; U.saveChat(); } }); });
     return out;
 }
 
@@ -403,22 +420,28 @@ function moveCommon() {
     return n;
 }
 
-// «Не пропусти»: в её посте прямая просьба того, что «только если»
+// «Не пропусти»: в её посте прямая просьба того, что «только если»; и ведёт ли пост к сексу — тогда границы и правила уходят
+// уже в этот ответ (Life узнаёт о сцене из поста по явным словам или после ответа, а первый шаг бывает прямо в нём)
 function join(u) {
     if (!cfg().on || !S.isReady()) return null;
     const softs = [];
-    for (const P of peopleFor(true)) for (const s of arr(P.p?.base?.soft)) softs.push({ id: s.id, t: s.t, cond: s.cond, who: P.name });
+    const people = peopleFor(true);
+    for (const P of people) for (const s of arr(P.p?.base?.soft)) softs.push({ id: s.id, t: s.t, cond: s.cond, who: P.name });
     // 0.4: «только если» романтики («нежности на людях — только если она сама начнёт») — та же её прямая просьба
     if (cfg().romOn !== false) for (const P of RU.romPeople()) if (!P.user && P.partner) for (const s of arr(P.p?.romance?.base?.soft)) if (!softs.some(x => x.id === s.id)) softs.push({ id: s.id, t: s.t, cond: s.cond, who: P.name });
-    if (!softs.length) return null;
+    const ruled = cfg().rulesOn !== false && rulesFor(S.get().rules, people.map(P => P.name)).length > 0;
+    if (!softs.length && !ruled) return null;
+    const lift = `\n\nbd_lift — Будуар: просит ли игрок в ЭТОМ посте прямо (словами или явным действием) то, что разрешено только по её просьбе: ${softs.map(s => `${s.id} — ${s.t} (${String(s.cond || '').replace(/\{\{user\}\}/g, U.userName())})`).join('; ')}. Добавь в ответ поле "bd_lift": ["id", …] — только явная просьба, намёк не считается; нет — [].`;
+    const go = '\n\nbd_go — Будуар: ведёт ли игрок в ЭТОМ посте к сексу — словами или делом (зовёт в постель, раздевает, просит, продолжает начатое). Добавь в ответ поле "bd_go": true или false; поцелуй, объятия, нежность и шутка про секс сами по себе — false.';
     return {
-        system: `\n\nbd_lift — Будуар: просит ли игрок в ЭТОМ посте прямо (словами или явным действием) то, что разрешено только по её просьбе: ${softs.map(s => `${s.id} — ${s.t} (${String(s.cond || '').replace(/\{\{user\}\}/g, U.userName())})`).join('; ')}. Добавь в ответ поле "bd_lift": ["id", …] — только явная просьба, намёк не считается; нет — [].`,
+        system: `${softs.length ? lift : ''}${ruled ? go : ''}`,
         input: '',
-        tokens: 50,
+        tokens: (softs.length ? 50 : 0) + (ruled ? 10 : 0),
         take: (j) => {
             const ids = arr(j?.bd_lift).filter(id => softs.some(s => s.id === id));
             const st = U.chat().scene;
-            if (ids.length || st.lift.length) { st.lift = ids; U.saveChat(); }
+            const led = j?.bd_go === true || j?.bd_go === 'true';
+            if (ids.length || led || st.lift.length || st.go) { st.lift = ids; st.go = led; st.askAt = u; U.saveChat(); }
             if (ids.length) U.toast('info', `Она попросила прямо: ${ids.map(id => esc(softs.find(s => s.id === id)?.t || '')).join(', ')} — в этот ответ можно`, '🌹 Будуар', { timeOut: 3500 });
         },
     };
@@ -460,12 +483,12 @@ function registerSlash() {
         const { SlashCommandParser, SlashCommand } = ctx();
         SlashCommandParser.addCommandObject(SlashCommand.fromProps({
             name: 'buduar',
-            helpString: 'Будуар: профили близости. /buduar pult — пульт сцены; lib — все профили; machine — фетиш-машина; chem — химия; rom — романтика (rpult — её пульт, rchem — химия, rmachine — машина романтики).',
+            helpString: 'Будуар: профили близости. /buduar pult — пульт сцены; rules — правила в сексе; lib — все профили; machine — фетиш-машина; chem — химия; rom — романтика (rpult — её пульт, rchem — химия, rmachine — машина романтики).',
             returns: 'ничего',
             unnamedArgumentList: [],
             callback: (_a, v) => {
                 const w = String(v || '').trim().toLowerCase();
-                const map = { pult: 'pult', пульт: 'pult', machine: 'machine', машина: 'machine', tender: 'romance', нежность: 'romance', rom: 'romance', romance: 'romance', романтика: 'romance', rpult: 'rpult', rchem: 'rchem', rmachine: 'rmachine', chem: 'chem', химия: 'chem', lib: 'lib', все: 'lib', библиотека: 'lib', cfg: 'cfg' };
+                const map = { pult: 'pult', пульт: 'pult', rules: 'rules', правила: 'rules', machine: 'machine', машина: 'machine', tender: 'romance', нежность: 'romance', rom: 'romance', romance: 'romance', романтика: 'romance', rpult: 'rpult', rchem: 'rchem', rmachine: 'rmachine', chem: 'chem', химия: 'chem', lib: 'lib', все: 'lib', библиотека: 'lib', cfg: 'cfg' };
                 U.open(map[w] || '');
                 return '';
             },
@@ -497,7 +520,7 @@ globalThis.Buduar = {
     /** 0.4 — какие моменты романтики идут сейчас у него: ['day', 'bond', …] (что модель получила в прошлый раз). */
     romMoments: (who) => { try { const p = U.prof(who, false); return p ? arr(last?.rmoments?.[p.key]) : []; } catch { return []; } },
     /** Колпак на оттенок секса Life. */
-    capTone: (tone, o = {}) => { try { return C.capTone(tone, { manual: !!o.manual, people: peopleFor(true), scene: U.chat().scene, settings: cfg() }); } catch { return tone; } },
+    capTone: (tone, o = {}) => { try { return C.capTone(tone, { manual: !!o.manual, people: peopleFor(true), scene: U.sceneNow(), settings: cfg() }); } catch { return tone; } },
     /** Чипы для Пульта близости Life. */
     pultHtml: () => { try { return U.pultHtml(true); } catch { return ''; } },
     /** Для листа «💗» Life до 1.5 — теперь это пульт романтики. */

@@ -3,12 +3,13 @@
 // заметка модели, сторож границ, колпак на тон Life, химия пары, ступени, желания, фантазии, машина, перенос.
 
 import { fixFit } from './fit.js';
+import { fixRules, addRules, rulesNote, rulesInput, ruleName, RULES_RULE } from './rules.js';
 import { str, txt, arr, num, clamp, uid, norm, similar, short } from './kit.js';
 import { KINKS, LIMITS, STYLES, PHASES, TONES, ROUGH_TONES, POWER_WORDS, FM_MAP, MODES0, LIFE_WORDS, TAG_COLORS, CCM_ICO, catKink, limitById, styleById, presetById } from './catalog.js';
 import { fixRomance, resetRomance, mergeRomance, applyRCollected, rGuardInput, rRegexHits, rUndo, rRedo } from './rcore.js';
 import { rlimitById } from './rcatalog.js';
 
-export const VERSION = '0.5.4';
+export const VERSION = '0.6.0';
 
 // ───────────── настройки ─────────────
 
@@ -28,6 +29,9 @@ export const DEF = {
     body: true,           // тело сегодня (срок, раны, рука, Камни)
     trig: true,           // триггеры → границы
     fit: true,            // 0.5: тело к телу — кубики размера, тесноты и первого раза на сцену
+    // 0.6 — 📜 правила в сексе (её «кроме границ нужен еще список обязательных „правил в сексе“», 24.12.2026)
+    rulesOn: true,        // правила уходят модели
+    rulesGuard: true,     // сторож: пропущенное правило — под постом
     focusMax: 2,          // сколько фетишей на человека в одном ответе (у профиля может быть свой лимит)
     pickBy: 'power',      // кого берёт кубик, если выпало больше лимита: 'power' — сильные первыми, 'fair' — честно поровну
     modesOn: true,        // вайбы вне постели (флирт, искра, свои) — горят по Life: «Внутри» и «Поведение на сцену»
@@ -51,7 +55,7 @@ export function cfgFix(s) {
 
 // ───────────── данные ─────────────
 
-export const emptyData = () => ({ v: 4, profiles: {}, fantasies: [], dreams: [], modes: MODES0.map(m => ({ ...m, life: [...m.life], factory: true })), common: [], tags: [], at: 0 });
+export const emptyData = () => ({ v: 4, profiles: {}, fantasies: [], dreams: [], modes: MODES0.map(m => ({ ...m, life: [...m.life], factory: true })), common: [], rules: [], tags: [], at: 0 });
 
 export function fixData(d) {
     const out = d && typeof d === 'object' ? d : emptyData();
@@ -60,6 +64,7 @@ export function fixData(d) {
     out.dreams = arr(out.dreams).map(fixFantasy).filter(Boolean);   // 0.4: её мечты романтики на потом
     out.modes = fixModes(out.modes);
     out.common = arr(out.common).map(fixCommon).filter(Boolean);
+    out.rules = fixRules(out.rules);   // 0.6: правила в сексе — одни на всех
     out.tags = fixTags(out.tags);
     const tagIds = new Set(out.tags.map(t => t.id));
     const modeIds = new Set(out.modes.map(m => m.id));
@@ -479,9 +484,10 @@ function weighted(list, w, rng) {
 /**
  * Заметка модели. I: { people: [{ key, name, user, p, partner: { name, p } | null, mute, vibes: [id вайбов, что горят по Life] }],
  * mood, heat, scene, body: { имя: [строки] }, facts: { имя: { pregWeek, hurt, stones, sleep } }, trig: { имя: [строки] }, trust(a, b),
- * where ('home'|'public'|'apart'), rng, settings, fantasies, modes (определения вайбов), userName }.
- * Возвращает { life, end, rolls, phase, modes }: life — в заметку Life, end — границы в самый конец промпта,
- * modes — у кого какие вайбы горели (что модель знала от Будуара).
+ * where ('home'|'public'|'apart'), rng, settings, fantasies, modes (определения вайбов), rules (0.6: правила в сексе), userName }.
+ * scene.go — секса ещё нет, но её пост к нему ведёт: границы и правила уходят уже в этот ответ, а не со следующего.
+ * Возвращает { life, end, rules: { text, n }, rolls, phase, modes }: life — в заметку Life, end — границы в конец промпта,
+ * rules — правила, после всех границ; modes — у кого какие вайбы горели (что модель знала от Будуара).
  */
 export function buildPrompt(I) {
     const s = { ...DEF, ...(I.settings || {}) };
@@ -490,6 +496,7 @@ export function buildPrompt(I) {
     const hot = ph !== 'out';
     const bond = !!I.mood?.bondOn;
     const sc = I.scene || {};
+    const soon = !hot && !!sc.go;
     const life = [];
     const end = [];
     const rolls = {};
@@ -504,6 +511,9 @@ export function buildPrompt(I) {
         const pn = pr ? short(pr.name) : '';
         let trust = null;
         try { const t = pr ? I.trust?.(P.name, pr.name) : null; trust = Number.isFinite(t) ? t : null; } catch { trust = null; }
+        // границы — всегда, даже у того, кого она приглушила в этом чате
+        const lim = hot || soon ? limitsOf(p, I.trig?.[P.name], s) : [];
+        if (lim.length) end.push(`${nm} (ни он сам, ни с ним) — НИКОГДА: ${lim.join('; ')}`);
         const cx = {
             phase: ph, tone: I.mood?.tone || '', partner: pr ? { name: pr.name, p: pr.p || null } : null, trust, facts: I.facts?.[P.name],
             scene: { focus: arr(sc.focus?.[p.key]), off: arr(sc.off?.[p.key]), adj: sc.adj || {}, first: sc.first?.key === p.key ? sc.first : null },
@@ -533,9 +543,6 @@ export function buildPrompt(I) {
                 if (pick.length) say(`[Будуар — к месту в этом ответе (выпало на кубике): ${pick.map(x => kinkLine(x, P, pr, sc)).join(' | ')}. Вплетай действиями, телом и подтекстом; слово «фетиш» не называй. Каждое — только у того, чьё: не переносить на других и не приписывать {{user}}.]`);
                 if (firstK) say(`[Будуар — впервые у ${nm}${pn ? ` и ${pn}` : ''}: ${firstK.name} — ${firstK.text || catKink(firstK.k)?.d || ''}. Раньше у них такого не было: проговорить, спросить «так нормально?», неловко и бережно; доверие важнее техники; «стоп» — значит стоп.]`);
             }
-            // границы — всегда, даже у того, кого она приглушила в этом чате
-            const lim = limitsOf(p, I.trig?.[P.name], s);
-            if (lim.length) end.push(`${nm} (ни он сам, ни с ним) — НИКОГДА: ${lim.join('; ')}`);
         } else if (!P.mute) {
             // вайбы человека вне постели (флирт, искра, свои) — горят по Life: состояние «Внутри» и «Поведение на сцену».
             // Само состояние модели уже сказал Life — тут только его: «как это у него» и привязанные фетиши кубиком
@@ -582,7 +589,10 @@ export function buildPrompt(I) {
     const endText = end.length ? `[Границы (Будуар) — нарушать нельзя, даже если сцена тянет: ${end.join(' | ')}. Не «проверять» и не обходить намёком; если сцена идёт туда — персонаж выбирает другое, без объяснений вслух.]` : '';
     const un = short(I.userName || '') || 'она';
     const mac = (t) => t.replace(/\{\{user\}\}/gi, un);
-    return { life: mac(life.join('\n')), end: mac(endText), rolls, phase: ph, modes: active };
+    // 0.6: правила в сексе — и у приглушённых тоже: они про сцену, а не про человека
+    const him = arr(I.people).find(P => !P.user);
+    const rules = s.rulesOn !== false && (hot || soon) ? rulesNote(I.rules, { names: arr(I.people).map(P => P.name), userName: I.userName, charName: him?.name || '', soon }) : { text: '', n: 0 };
+    return { life: mac(life.join('\n')), end: mac(endText), rules, rolls, phase: ph, modes: active };
 }
 
 /**
@@ -624,7 +634,10 @@ export function capTone(tone, { manual = false, people = [], scene = {}, setting
 export const GUARD_RULE = `
 bd — Будуар, сверка поста: {"broke":[{"who":"чья граница нарушена — имя из списка","lim":"id границы из списка","q":"дословная цитата из поста с этим местом, 3–25 слов"}],"seen":[{"who":"имя","k":"id фетиша из списка"}],"rseen":[{"who":"имя","k":"id из списка «Романтика»"}],"voiced":["id тайного желания или мечты, если в посте оно высказано вслух или раскрыто"]}. broke — только явное нарушение «НИКОГДА» из списка ниже (рука на горле, пощёчина, крик на неё, сюсюканье…), не похожее и не намёк; seen — фетиши из списка, которые в посте реально были; rseen — романтические жесты из списка «Романтика», которые в посте правда случились (не намёк и не мысль); нечего — пустые списки.`;
 
-export function guardInput(people, rpeople = []) {
+/** Правило для Летописца; с «Правилами в сексе» — и как сверять их. */
+export const guardRule = (rules) => (rules ? `${GUARD_RULE}${RULES_RULE}` : GUARD_RULE);
+
+export function guardInput(people, rpeople = [], rules = []) {
     const lim = [];
     const kin = [];
     const wsh = [];
@@ -642,8 +655,9 @@ export function guardInput(people, rpeople = []) {
     }
     lim.push(...rg.lim);
     wsh.push(...rg.wishes);
-    if (!lim.length && !kin.length && !wsh.length && !rg.cards.length) return '';
-    return ['Будуар (для поля bd):', lim.length ? `Границы «НИКОГДА»:\n${lim.join('\n')}` : '', kin.length ? `Фетиши:\n${kin.join('\n')}` : '', rg.cards.length ? `Романтика:\n${rg.cards.join('\n')}` : '', wsh.length ? `Тайные желания и мечты:\n${wsh.join('\n')}` : ''].filter(Boolean).join('\n');
+    const rl = rulesInput(rules, arr(people).map(P => P.name));
+    if (!lim.length && !kin.length && !wsh.length && !rg.cards.length && !rl) return '';
+    return ['Будуар (для поля bd):', lim.length ? `Границы «НИКОГДА»:\n${lim.join('\n')}` : '', rl, kin.length ? `Фетиши:\n${kin.join('\n')}` : '', rg.cards.length ? `Романтика:\n${rg.cards.join('\n')}` : '', wsh.length ? `Тайные желания и мечты:\n${wsh.join('\n')}` : ''].filter(Boolean).join('\n');
 }
 
 const plainLow = (t) => String(t || '').replace(/<[^>]+>/g, ' ').replace(/[*_~`]+/g, '').replace(/\s+/g, ' ').toLowerCase().replace(/ё/g, 'е');
@@ -672,8 +686,8 @@ export function regexHits(text, people) {
     return out;
 }
 
-/** Ответ Летописца + регекс → что записать. j — весь JSON Летописца. rpeople — у кого сейчас романтика (с партнёром в сцене). */
-export function guardApply({ post, j, people, rpeople = [], settings = DEF }) {
+/** Ответ Летописца + регекс → что записать. j — весь JSON Летописца. rpeople — у кого сейчас романтика (с партнёром в сцене), rules — правила в сексе. */
+export function guardApply({ post, j, people, rpeople = [], rules = [], settings = DEF }) {
     const bd = j?.bd && typeof j.bd === 'object' ? j.bd : {};
     const low = plainLow(post);
     const byName = (n) => arr(people).find(P => norm(P.name) === norm(n) || short(P.name).toLowerCase() === String(n || '').toLowerCase()) || null;
@@ -682,7 +696,14 @@ export function guardApply({ post, j, people, rpeople = [], settings = DEF }) {
         for (const x of arr(bd.broke).slice(0, 6)) {
             const P = byName(x?.who);
             const q = str(x?.q).replace(/^[«"“„]+|[»"”]+$/g, '');
-            if (!P || q.length < 6 || !low.includes(plainLow(q).slice(0, 24))) continue;
+            if (q.length < 6 || !low.includes(plainLow(q).slice(0, 24))) continue;
+            // 0.6: пропущенное правило. Летописец сам пометил, что секса в посте нет (scene.intim 0) — значит, придирка
+            const rl = arr(rules).find(y => y.id === x?.lim);
+            if (rl) {
+                if (settings.rulesOn !== false && settings.rulesGuard !== false && !(Number(j?.scene?.intim) === 0) && !broke.some(b => b.hid === rl.id)) broke.push({ who: P?.name || '', lim: ruleName(rl), t: rl.t, hid: rl.id, q, src: 'chron', kind: 'rule' });
+                continue;
+            }
+            if (!P) continue;
             const h = P.p?.base?.hard?.find(y => y.id === x?.lim || y.k === x?.lim || norm(y.t) === norm(x?.lim));
             if (h) { broke.push({ who: P.name, lim: limitById(h.k)?.name || h.t, hid: h.id, q, src: 'chron' }); continue; }
             // 0.4: граница романтики — только у того, у кого романтика сейчас в игре
@@ -875,6 +896,8 @@ export const VIBES = [['soft', 'нежное'], ['bold', 'смелое'], ['play
 
 const ADULT = 'Ты пишешь для взрослой литературной ролевой: все персонажи совершеннолетние, всё — по обоюдному согласию.';
 
+export const rulesBrief = (rules) => (arr(rules).some(r => r.on) ? `Правила в сексе, обязательные для всех (не спорить с ними): ${arr(rules).filter(r => r.on).map(r => r.t).join('; ')}` : '');
+
 export function profileBrief(p) {
     if (!p) return '';
     const st = styleById(p.base.style);
@@ -886,7 +909,7 @@ export function profileBrief(p) {
     ].filter(Boolean).join('\n');
 }
 
-export function machineMessages({ who, about = '', p = null, partner = null, pp = null, vibes = [], n = 4, era = '' }) {
+export function machineMessages({ who, about = '', p = null, partner = null, pp = null, vibes = [], n = 4, era = '', rules = [] }) {
     const sys = `${ADULT} Ты — фетиш-машина: по описанию персонажа придумываешь фетиши и кинки, которые подходят именно ему — по характеру, прошлому, телу, отношениям и эпохе. Не банальный список «для всех», а его. Не повторяй уже записанное, не нарушай его границы и границы партнёра.
 Ответ — строго один JSON по-русски: {"cards":[{"name":"2–5 слов","cat":"power|psych|body|sense|risk|tender|spice","state":"yes|maybe|fantasy","role":"gives|gets|both","power":1,"phases":["fore","act","peak","after","out"],"text":"как это у него: 2–4 предложения, конкретно, его манерой, откровенно, без штампов вроде «воздух загустел»","ex":"одна строка прозой — как это звучит в посте","why":"почему ему подходит — по характеру или истории, одно предложение"}]}. power — 1…5; state yes — точно его, maybe — может быть, fantasy — хочет, но ещё не было. Ровно ${n} карточек.`;
     const user = [
@@ -894,6 +917,7 @@ export function machineMessages({ who, about = '', p = null, partner = null, pp 
         about ? `Что о нём известно:\n${about}` : '',
         p ? profileBrief(p) : '',
         partner ? `Партнёр: ${partner}${pp ? `\n${profileBrief(pp)}` : ''}` : '',
+        rulesBrief(rules),
         vibes.length ? `Настрой выдачи: ${vibes.map(v => (VIBES.find(x => x[0] === v) || [v, v])[1]).join(', ')}` : '',
     ].filter(Boolean).join('\n\n');
     return [{ role: 'system', content: sys }, { role: 'user', content: user }];
@@ -1131,6 +1155,7 @@ export function importOwn(data, j, { replace = false, keyFor = (name) => ({ key:
         }
         for (const f of src.fantasies) if (!data.fantasies.some(x => norm(x.t) === norm(f.t))) { data.fantasies.push({ ...f, id: uid('f') }); n++; }
         for (const f of src.dreams) if (!data.dreams.some(x => norm(x.t) === norm(f.t))) { data.dreams.push({ ...f, id: uid('f') }); n++; }
+        n += addRules(data, src.rules);
         for (const c0 of src.common) {
             const c = { ...c0, id: uid('c'), modes: c0.modes.map(id => mm[id] || id), tags: c0.tags.map(id => tm[id]).filter(Boolean) };
             if (!data.common.some(x => norm(x.name) === norm(c.name) && norm(x.text) === norm(c.text))) { data.common.push(fixCommon(c)); n++; }
